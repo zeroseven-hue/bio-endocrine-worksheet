@@ -711,7 +711,7 @@ function handleSubmitIndividual() {
 
   const validChineseRegex = /^[\u4e00-\u9fa5]{2,5}$/;
   if (!validChineseRegex.test(name)) {
-    alert("⚠️ 請輸入 2～5 字真實中文姓名！\n\n依課堂規定，非真實姓名（如暱稱、純英文數字等）本學習單將扣 10 分。");
+    alert("⚠️ 請填寫學生【真實姓名】（2~5 字中文，嚴禁暱稱！非真實姓名或填寫錯誤會扣總成績）！");
     document.getElementById("studentName").focus();
     return;
   }
