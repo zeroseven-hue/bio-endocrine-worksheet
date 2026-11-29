@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>國中生物 3-3 人體的防禦作用 數位互動學習單</title>
+  <link rel="stylesheet" href="style.css?v=5.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Orbitron:wght@600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    /* 3-3 防禦作用專屬清新護眼高對比調色盤 */
+    :root {
+      --defense-purple: #7c3aed;
+      --defense-indigo: #4338ca;
+      --defense-teal: #0d9488;
+      --defense-amber: #d97706;
+      --defense-rose: #e11d48;
+    }
+
+    /* 影片區塊 */
+    .video-hero-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.06);
+    }
+    .video-frame-wrap {
+      position: relative;
+      padding-bottom: 56.25%;
+      height: 0;
+      overflow: hidden;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+      background: #000;
+      margin-top: 0.75rem;
+    }
+    .video-frame-wrap iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+    }
+    .timecode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.85rem;
+      padding: 0.75rem 1rem;
+      background: #faf5ff;
+      border: 1px solid #e9d5ff;
+      border-radius: 10px;
+      align-items: center;
+    }
+    .timecode-label {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #7c3aed;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tc-btn {
+      background: #ffffff;
+      border: 1.5px solid #ddd6fe;
+      color: #6d28d9;
+      padding: 0.35rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .tc-btn:hover {
+      background: #7c3aed;
+      border-color: #7c3aed;
+      color: #ffffff;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(124, 58, 237, 0.25);
+    }
+
+    /* 口訣提示卡 */
+    .mnemonic-box {
+      background: #fffbeb;
+      border: 2px solid #fcd34d;
+      border-radius: 14px;
+      padding: 1rem 1.4rem;
+      margin-bottom: 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.08);
+    }
+    .mnemonic-icon {
+      font-size: 2.2rem;
+      flex-shrink: 0;
+    }
+    .mnemonic-text h4 {
+      margin: 0;
+      color: #b45309;
+      font-size: 1.08rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }
+    .mnemonic-text p {
+      margin: 0.25rem 0 0 0;
+      font-size: 0.95rem;
+      color: #78350f;
+      line-height: 1.5;
+    }
+
+    /* 表格樣式 */
+    .pure-select-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.75rem;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    }
+    .pure-select-table th, .pure-select-table td {
+      border: 1px solid #e2e8f0;
+      padding: 0.85rem 0.65rem;
+      text-align: center;
+      font-size: 0.95rem;
+      color: #1e293b;
+    }
+    .pure-select-table th {
+      background: #f5f3ff;
+      color: #5b21b6;
+      font-weight: 800;
+      border-bottom: 2px solid #ddd6fe;
+    }
+    .pure-select-table td {
+      background: #ffffff;
+    }
+    .pure-select-table tr:hover td {
+      background: #faf5ff;
+    }
+
+    /* 選擇題選項清爽白底高對比按鈕 */
+    .choice-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      margin-top: 0.65rem;
+    }
+    .choice-opt-label {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      background: #ffffff !important;
+      border: 1.5px solid #cbd5e1 !important;
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-size: 0.95rem;
+      color: #0f172a !important;
+      user-select: none;
+    }
+    .choice-opt-label:hover {
+      background: #faf5ff !important;
+      border-color: #a855f7 !important;
+      transform: translateY(-1px);
+    }
+    .choice-opt-label input[type="radio"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #7c3aed;
+      flex-shrink: 0;
+    }
+    .choice-opt-label.is-selected {
+      background: #f3e8ff !important;
+      border-color: #7c3aed !important;
+      box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.2);
+    }
+    .choice-opt-label.is-correct-target {
+      background: #ecfdf5 !important;
+      border-color: #10b981 !important;
+      color: #065f46 !important;
+      font-weight: 700;
+    }
+    .choice-opt-label.is-wrong-target {
+      background: #fef2f2 !important;
+      border-color: #ef4444 !important;
+      color: #991b1b !important;
+    }
+
+    /* 逐題解析卡 */
+    .explain-card {
+      margin-top: 0.75rem;
+      padding: 0.85rem 1.1rem;
+      background: #f8fafc;
+      border-radius: 8px;
+      border-left: 4px solid #7c3aed;
+      font-size: 0.9rem;
+      line-height: 1.6;
+      color: #334155;
+    }
+    .explain-card strong {
+      color: #5b21b6;
+    }
+
+    /* 課後小偵探卡片 */
+    .detective-box {
+      background: #fdf4ff;
+      border: 1.5px solid #f0abfc;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-top: 1.25rem;
+    }
+    .detective-title {
+      font-weight: 800;
+      color: #a21caf;
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 0.75rem;
+    }
+
+    .cyber-select-table {
+      width: 100%;
+      padding: 0.55rem 0.6rem;
+      border-radius: 8px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+    .cyber-select-table:focus {
+      border-color: #7c3aed;
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+    }
+  </style>
+</head>
+<body>
+  <!-- 背景科技光網 -->
+  <div class="tech-bg-grid"></div>
+
+  <!-- 頂部導航列 -->
+  <header class="cyber-header">
+    <div class="header-container">
+      <div class="brand-zone">
+        <a href="index.html" class="brand-badge" style="text-decoration:none;" title="點擊返回派卷大廳">BIO-3-3</a>
+        <div class="brand-title-wrap">
+          <h1 class="brand-title">3-3 人體的防禦作用 數位互動學習單</h1>
+          <p class="brand-sub">7年級自然 ｜《工作細胞》第03話【流行性感冒】三道防線接力戰</p>
+        </div>
+      </div>
+      <div class="mode-switcher-wrap">
+        <div class="mode-tab active" style="cursor:default;">
+          <span class="mode-icon">🛡️</span>
+          <span class="mode-text">個人學習單</span>
+          <span class="status-indicator"></span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主容器 -->
+  <main class="app-main">
+    <!-- 頂部身分登錄卡片 (跑班防呆) -->
+    <section class="identity-card glass-panel" id="identityCard">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="glow-dot"></span>
+          <span>學生基本資料登錄（前導零嚴格鎖定）</span>
+        </div>
+        <div class="auto-save-pill" id="autoSaveBadge">
+          <span class="save-icon">💾</span> 本地已自動暫存
+        </div>
+      </div>
+
+      <div class="id-row">
+        <div class="form-group flex-1">
+          <label for="studentClass"><span class="req">*</span> 班級</label>
+          <div class="select-wrapper">
+            <select id="studentClass" class="cyber-select">
+              <option value="" disabled selected>請選擇班級</option>
+              <!-- 701 - 710 由 JS 自動生成 -->
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group flex-1">
+          <label for="studentSeat"><span class="req">*</span> 座號</label>
+          <div class="select-wrapper">
+            <select id="studentSeat" class="cyber-select">
+              <option value="" disabled selected>請選擇座號</option>
+              <!-- 01 - 35 由 JS 自動生成 -->
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group flex-2">
+          <label for="studentName"><span class="req">*</span> 學生真實姓名 <span style="color: #ef4444; font-size: 0.82rem; font-weight: 700;">（⚠️ 嚴禁暱稱！非真實姓名直接退卷）</span></label>
+          <div class="input-wrapper">
+            <input type="text" id="studentName" class="cyber-input" placeholder="請輸入 2~5 字中文姓名（如：陳小美）" maxlength="5" autocomplete="off">
+            <span class="valid-feedback" id="nameFeedback"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 老師專屬口訣幫手提示卡 -->
+    <div class="mnemonic-box">
+      <div class="mnemonic-icon">💡</div>
+      <div class="mnemonic-text">
+        <h4>老師傳授「免疫防禦通關黃金口訣」</h4>
+        <p><strong>「一皮二吞非專一，三特抗體記特徵」</strong>：第一道皮膜黏膜阻擋、第二道發炎吞噬皆為<strong>非專一性</strong>；第三道特殊白血球破壞受感染細胞並<strong>產生專一性抗體留下記憶</strong>！</p>
+      </div>
+    </div>
+
+    <!-- YouTube 影片教學連動區 -->
+    <section class="video-hero-card">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="glow-dot" style="background:#7c3aed;"></span>
+          <span style="color:#6d28d9;">《工作細胞》第03話【流行性感冒】課堂情境影片</span>
+        </div>
+        <span style="font-size:0.82rem; color:#94a3b8;">可邊看邊答，點擊時間點秒速跳播</span>
+      </div>
+      <div class="video-frame-wrap">
+        <iframe id="ytPlayer" src="https://www.youtube.com/embed/Hb2foEvXfMI?enablejsapi=1&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+      </div>
+      <div class="timecode-bar">
+        <span class="timecode-label">⏱️ 任務跳轉：</span>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(115)">01:55 病毒入侵黏膜</button>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(260)">04:20 白血球吞噬增援</button>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(480)">08:00 初始T細胞受挫</button>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(760)">12:40 樹突細胞活化分化</button>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(1010)">16:50 效應T細胞與B細胞抗體反擊</button>
+        <button type="button" class="tc-btn" onclick="seekVideoTo(1260)">21:00 病毒變異與記憶考驗</button>
+      </div>
+    </section>
+
+    <!-- 關卡分頁導覽按鈕 -->
+    <nav class="stepper-nav glass-panel" aria-label="學習單任務選單" style="margin-bottom:1.5rem; overflow-x:auto;">
+      <div class="stepper-track" style="display:flex; gap:10px; min-width:max-content;">
+        <button type="button" class="step-btn active" data-step="1">
+          <span class="step-num">01</span>
+          <span class="step-label">三道防線接力</span>
+          <span class="check-mark">✓</span>
+        </button>
+        <button type="button" class="step-btn" data-step="2">
+          <span class="step-num">02</span>
+          <span class="step-label">課後小偵探</span>
+          <span class="check-mark">✓</span>
+        </button>
+        <button type="button" class="step-btn" data-step="3">
+          <span class="step-num">03</span>
+          <span class="step-label">隨堂素養測驗</span>
+          <span class="check-mark">✓</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- 題目內容卡片區 -->
+    <div class="step-card-slider">
+
+      <!-- 關卡 1：任務一 三道防線接力戰 -->
+      <article class="question-card glass-panel" id="stepCard1">
+        <div class="card-title-bar">
+          <span class="card-badge">任務一</span>
+          <h2>三道防線接力戰 ｜ 課本防線、特性與動畫生理機制對照</h2>
+        </div>
+        <div class="card-prompt">
+          <p class="intro-desc">請回顧《工作細胞》第03話中流行性感冒病毒的入侵過程，並對照 7 年級生物課本 pp. 116–117 完成下列防禦特性與生理機制（下拉點選）：</p>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="pure-select-table">
+            <thead>
+              <tr>
+                <th style="width:20%;">防線層次</th>
+                <th style="width:20%;">防禦特性</th>
+                <th style="width:30%;">動畫事件與角色觀察（S1E03）</th>
+                <th style="width:30%;">課本生理機制（pp. 116–117）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>第一道防線</strong></td>
+                <td>
+                  <select id="t1_line1_prop" class="cyber-select-table">
+                    <option value="" disabled selected>請選擇特性</option>
+                    <option value="非專一性">非專一性</option>
+                    <option value="專一性">專一性</option>
+                  </select>
+                </td>
+                <td>
+                  流感病毒從鼻腔、氣管入侵，突破呼吸道的 
+                  <select id="t1_line1_barrier" class="cyber-select-table" style="display:inline-block; width:auto; margin:4px 0;">
+                    <option value="" disabled selected>請選擇屏障</option>
+                    <option value="黏膜">黏膜</option>
+                    <option value="血小板">血小板</option>
+                    <option value="微血管">微血管</option>
+                  </select>
+                   屏障。
+                </td>
+                <td style="text-align:left; font-size:0.9rem; line-height:1.5;">
+                  <strong>皮膜的阻隔：</strong>皮膚及消化道、呼吸道、泌尿道等表面的黏膜，可阻擋病原體侵入。
+                </td>
+              </tr>
+              <tr>
+                <td><strong>第二道防線</strong></td>
+                <td>
+                  <select id="t1_line2_prop" class="cyber-select-table">
+                    <option value="" disabled selected>請選擇特性</option>
+                    <option value="非專一性">非專一性</option>
+                    <option value="專一性">專一性</option>
+                  </select>
+                </td>
+                <td>
+                  白血球趕往現場進行 
+                  <select id="t1_line2_action" class="cyber-select-table" style="display:inline-block; width:auto; margin:4px 0;">
+                    <option value="" disabled selected>請選擇作用</option>
+                    <option value="吞噬">吞噬</option>
+                    <option value="蒸散">蒸散</option>
+                    <option value="凝血">凝血</option>
+                  </select>
+                   作用；身體出現發燒等反應，阻止感染擴大。
+                </td>
+                <td style="text-align:left; font-size:0.9rem; line-height:1.5;">
+                  <strong>發炎反應與吞噬作用：</strong>皮膜受損引發紅、腫、熱、痛，促使更多白血球聚集吞噬病原體。
+                </td>
+              </tr>
+              <tr>
+                <td><strong>第三道防線</strong></td>
+                <td>
+                  <select id="t1_line3_prop" class="cyber-select-table">
+                    <option value="" disabled selected>請選擇特性</option>
+                    <option value="非專一性">非專一性</option>
+                    <option value="專一性">專一性</option>
+                  </select>
+                </td>
+                <td>
+                  病毒躲入細胞內繁殖，特殊白血球辨識病原體並啟動精準作戰。
+                </td>
+                <td style="text-align:left; font-size:0.9rem; line-height:1.5;">
+                  <strong>專一性的防禦：</strong>由特殊白血球負責，可 
+                  <select id="t1_line3_mech1" class="cyber-select-table" style="display:inline-block; width:auto; margin:4px 0;">
+                    <option value="" disabled selected>機制一</option>
+                    <option value="破壞受感染的細胞">破壞受感染的細胞</option>
+                    <option value="分泌大量胃酸">分泌大量胃酸</option>
+                    <option value="釋放組織液回收">釋放組織液回收</option>
+                  </select>
+                   與 
+                  <select id="t1_line3_mech2" class="cyber-select-table" style="display:inline-block; width:auto; margin:4px 0;">
+                    <option value="" disabled selected>機制二</option>
+                    <option value="針對病原體產生抗體">針對病原體產生抗體</option>
+                    <option value="製造更多血紅素">製造更多血紅素</option>
+                    <option value="加速心臟瓣膜跳動">加速心臟瓣膜跳動</option>
+                  </select>
+                  ，具專一性與記憶性。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card-footer-nav" style="margin-top:1.5rem; display:flex; justify-content:flex-end;">
+          <button type="button" class="cyber-btn primary-btn" onclick="switchToStep('2')">下一關：課後小偵探 ➔</button>
+        </div>
+      </article>
+
+      <!-- 關卡 2：任務二 課後小偵探 -->
+      <article class="question-card glass-panel" id="stepCard2" style="display:none;">
+        <div class="card-title-bar">
+          <span class="card-badge">任務二</span>
+          <h2>課後小偵探 ｜ 病毒躲入細胞與疫苗記憶機制探討</h2>
+        </div>
+        <div class="card-prompt">
+          <p class="intro-desc">請運用課本 pp. 117–118 及圖 3-20「人體施打疫苗後體內免疫力強度變化」，完成以下兩大關鍵思維探討：</p>
+        </div>
+
+        <div class="detective-box">
+          <div class="detective-title">🔍 偵探任務 1：病毒躲入細胞內的應戰策略</div>
+          <p style="font-size:0.95rem; color:#1e293b; line-height:1.6; margin-bottom:0.8rem;">
+            當病毒躲入體內細胞內繁殖時，表面無病毒暴露，一般吞噬作用難以直接消滅。此時第三道防線的特殊白血球主要如何應戰？（請選擇正解機制）：
+          </p>
+          <div class="choice-group">
+            <label class="choice-opt-label">
+              <input type="radio" name="det_q1" value="破壞受感染的細胞">
+              <span>(A) 由特殊白血球直接破壞受感染的細胞，阻止病毒在內部繁殖擴散</span>
+            </label>
+            <label class="choice-opt-label">
+              <input type="radio" name="det_q1" value="加速紅血球運氧">
+              <span>(B) 加速紅血球運送氧氣，試圖將病毒氧化分解</span>
+            </label>
+            <label class="choice-opt-label">
+              <input type="radio" name="det_q1" value="分泌黏液包覆">
+              <span>(C) 由皮膜細胞分泌胃酸與黏液將體內細胞包裹</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="detective-box" style="margin-top:1.25rem;">
+          <div class="detective-title">💉 偵探任務 2：疫苗施打後的二次免疫反應速度與強度</div>
+          <p style="font-size:0.95rem; color:#1e293b; line-height:1.6; margin-bottom:0.8rem;">
+            施打疫苗（模擬病原體表面特徵）後，體內部分特殊白血球會留下記憶。若日後再次接觸到相同的真實病原體時：
+          </p>
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:1rem; margin-bottom:0.8rem;">
+            <div style="margin-bottom:0.8rem; font-weight:700; color:#0f172a;">
+              ① 免疫反應的啟動速度會：
+              <select id="det_q2_speed" class="cyber-select-table" style="display:inline-block; width:130px; margin-left:8px;">
+                <option value="" disabled selected>請選擇</option>
+                <option value="變快">變快</option>
+                <option value="變慢">變慢</option>
+              </select>
+            </div>
+            <div style="font-weight:700; color:#0f172a;">
+              ② 體內產生的免疫防禦效果（抗體濃度與殺傷力）會：
+              <select id="det_q2_power" class="cyber-select-table" style="display:inline-block; width:130px; margin-left:8px;">
+                <option value="" disabled selected>請選擇</option>
+                <option value="更強">更強</option>
+                <option value="更弱">更弱</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-footer-nav" style="margin-top:1.5rem; display:flex; justify-content:space-between;">
+          <button type="button" class="cyber-btn secondary-btn" onclick="switchToStep('1')">⬅ 上一關</button>
+          <button type="button" class="cyber-btn primary-btn" onclick="switchToStep('3')">下一關：隨堂素養測驗 ➔</button>
+        </div>
+      </article>
+
+      <!-- 關卡 3：任務三 隨堂素養測驗 (10題) -->
+      <article class="question-card glass-panel" id="stepCard3" style="display:none;">
+        <div class="card-title-bar">
+          <span class="card-badge">任務三</span>
+          <h2>隨堂素養測驗 ｜ 10 題核心檢核（每題 5 分，滿分 50 分）</h2>
+        </div>
+        <div class="card-prompt">
+          <p class="intro-desc">請根據課本 pp. 116–121 防禦作用與《工作細胞》第03話影片所學，完成下列 10 題素養評量：</p>
+        </div>
+
+        <div class="mcq-list" id="mcqListContainer">
+          <!-- 10 題選擇題將由 HTML 完整呈現 -->
+          
+          <!-- 第 1 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              1. 動畫中流感病毒透過呼吸道「黏膜」入侵。依課本分類，皮膚與黏膜屬於哪一道防線？有何特性？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_1" value="A"><span>(A) 第一道防線，具專一性</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_1" value="B"><span>(B) 第一道防線，屬非專一性防禦</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_1" value="C"><span>(C) 第二道防線，具專一性</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_1" value="D"><span>(D) 第二道防線，屬非專一性防禦</span></label>
+            </div>
+          </div>
+
+          <!-- 第 2 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              2. 病原體突破皮膜後引起發炎反應，並有白血球進行吞噬作用。下列關於此二者的敘述何者正確？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_2" value="A"><span>(A) 僅針對特定病原體作用</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_2" value="B"><span>(B) 屬第三道防線的專一性防禦</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_2" value="C"><span>(C) 發炎出現紅、腫、熱、痛，促使更多白血球聚集阻止感染擴大</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_2" value="D"><span>(D) 由抗體直接吞噬病原體</span></label>
+            </div>
+          </div>
+
+          <!-- 第 3 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              3. 「皮膜的阻隔、發炎反應和吞噬作用」在防禦機制上有何共同特徵？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_3" value="A"><span>(A) 皆屬非專一性防禦，沒有針對特定病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_3" value="B"><span>(B) 皆需特殊白血球產生抗體才能啟動</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_3" value="C"><span>(C) 皆只在第二次接觸相同病原體時快速發生</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_3" value="D"><span>(D) 皆由淋巴結過濾執行</span></label>
+            </div>
+          </div>
+
+          <!-- 第 4 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              4. 當病毒躲進細胞繁殖、一般吞噬難以阻止時，體內動員特殊白血球應戰。依課本說明，這群特殊白血球主要透過哪兩種方式防禦？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_4" value="A"><span>(A) 產生抗體與分泌黏液</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_4" value="B"><span>(B) 破壞受感染的細胞與針對病原體產生抗體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_4" value="C"><span>(C) 促進血液凝固與增加淋巴結</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_4" value="D"><span>(D) 引起局部紅腫與收縮微血管</span></label>
+            </div>
+          </div>
+
+          <!-- 第 5 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              5. 動畫片尾出現另一種流感病毒時，原本的抗體無法直接奏效。課本以哪一組例子說明第三道防線的「專一性」？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_5" value="A"><span>(A) 腸病毒引起的防禦作用，無法對抗流行性感冒病毒感染</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_5" value="B"><span>(B) 皮膚只能阻擋細菌卻無法阻擋病毒</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_5" value="C"><span>(C) 紅血球只針對肺部運送氧氣</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_5" value="D"><span>(D) 血小板只對擦傷有效而對割傷無效</span></label>
+            </div>
+          </div>
+
+          <!-- 第 6 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              6. 課本提到疫苗能模擬病原體表面特徵，讓特殊白血球記住特徵。下列何者屬於課本所列的疫苗可能成分？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_6" value="A"><span>(A) 具高度致病力的活病毒</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_6" value="B"><span>(B) 紅血球內的血紅素</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_6" value="C"><span>(C) 沒感染力的病原體、弱化的病原體或病原體表面特殊蛋白質</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_6" value="D"><span>(D) 淋巴結中聚集的大量抗體</span></label>
+            </div>
+          </div>
+
+          <!-- 第 7 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              7. 依課本圖 3-20「人體施打疫苗後，體內免疫力強度的變化情形」，第一次接種疫苗與再次接觸相同病原體的「第二次反應」相比，何者正確？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_7" value="A"><span>(A) 第一次反應較快且強度較高</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_7" value="B"><span>(B) 第二次反應較慢且不產生抗體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_7" value="C"><span>(C) 第二次接觸相同病原體時，反應速度快且效果更強</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_7" value="D"><span>(D) 第一次接種即達最高峰並終身不變</span></label>
+            </div>
+          </div>
+
+          <!-- 第 8 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              8. 承上題，為何第二次接觸相同病原體時能更快大量製造抗體？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_8" value="A"><span>(A) 皮膚角質層變厚，完全阻絕病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_8" value="B"><span>(B) 部分白血球已對此病原體留下記憶，能快速大量增生或製造抗體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_8" value="C"><span>(C) 發炎反應的紅、腫、熱、痛自動消失</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_8" value="D"><span>(D) 淋巴管停止回收組織液</span></label>
+            </div>
+          </div>
+
+          <!-- 第 9 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              9. 結合第 3 章「生物體內的運輸」，下列關於防禦與循環、淋巴系統的敘述何者正確？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_9" value="A"><span>(A) 淋巴系統中的淋巴結聚集許多白血球，可過濾病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_9" value="B"><span>(B) 紅血球負責抵禦及吞噬病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_9" value="C"><span>(C) 血漿無法運輸抗體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_9" value="D"><span>(D) 第三道防線屬非專一性防禦</span></label>
+            </div>
+          </div>
+
+          <!-- 第 10 題 -->
+          <div class="q-block" style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:1.2rem; margin-bottom:1.2rem;">
+            <div style="font-weight:800; font-size:1.02rem; color:#0f172a; margin-bottom:0.75rem;">
+              10. 下列哪一組「防禦層次／概念—對應說明」完全符合課本內容？
+            </div>
+            <div class="choice-group">
+              <label class="choice-opt-label"><input type="radio" name="mcq_10" value="A"><span>(A) 第一道防線—白血球穿出微血管吞噬病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_10" value="B"><span>(B) 第二道防線—呼吸道黏膜阻擋病原體</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_10" value="C"><span>(C) 第三道防線—特殊白血球針對病原體產生抗體，具專一性</span></label>
+              <label class="choice-opt-label"><input type="radio" name="mcq_10" value="D"><span>(D) 疫苗作用—直接注射現成抗體取代白血球記憶</span></label>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="card-footer-nav" style="margin-top:1.5rem; display:flex; justify-content:space-between; align-items:center;">
+          <button type="button" class="cyber-btn secondary-btn" onclick="switchToStep('2')">⬅ 上一關</button>
+          <button type="button" id="btnSubmitAll" class="cyber-btn primary-btn" style="background:linear-gradient(135deg, #10b981, #059669); font-size:1.08rem; padding:0.8rem 1.8rem; box-shadow:0 4px 15px rgba(16,185,129,0.4);">
+            🚀 檢查完成，正式交卷！
+          </button>
+        </div>
+      </article>
+
+    </div>
+  </main>
+
+  <!-- 成果卡 / 成績回饋 Modal -->
+  <div id="resultModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-badge">🎉 評量完成</span>
+        <h3>3-3 人體的防禦作用 學習成果卡</h3>
+      </div>
+      <div class="modal-body">
+        <div class="score-display">
+          <div class="score-circle">
+            <span class="score-num" id="resScore">0</span>
+            <span class="score-label">總分 (滿分100)</span>
+          </div>
+          <div class="score-info">
+            <h4 id="resStudentInfo">701 班 01 號 同學</h4>
+            <div id="resDetail" style="margin-top:6px; font-size:0.92rem; color:#475569;"></div>
+            <div class="score-status" id="resStatus">✅ 雲端成績同步中...</div>
+          </div>
+        </div>
+        <div style="background:#f8fafc; border-radius:10px; padding:0.9rem; margin-top:1rem; border:1px solid #e2e8f0; font-size:0.88rem; color:#64748b; line-height:1.5;">
+          💡 <strong>課堂解析已解鎖：</strong>系統已為您在第 3 關下方標註每題正解並展示課本詳盡解析，請捲動畫面複習！
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="cyber-btn primary-btn" onclick="document.getElementById('resultModal').classList.add('hidden')">檢視題目解析 ➔</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🛡️ 交卷前【身分再次核對】防呆確認 Modal -->
+  <div id="identityConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); z-index:99999; justify-content:center; align-items:center;">
+    <div style="background:#ffffff; border-radius:20px; max-width:440px; width:90%; padding:2rem; box-shadow:0 20px 40px rgba(0,0,0,0.3); text-align:center; border:2px solid #7c3aed;">
+      <div style="font-size:3rem; margin-bottom:0.5rem;">📋</div>
+      <h3 style="font-size:1.4rem; font-weight:900; color:#0f172a; margin-bottom:0.4rem;">請再次確認您的身分資訊</h3>
+      <p style="font-size:0.92rem; color:#64748b; margin-bottom:1.4rem;">為維護成績與座號公平性，請務必核對是否為您本人的班級座號：</p>
+      
+      <div style="background:#f5f3ff; border:1.5px solid #ddd6fe; border-radius:14px; padding:1.2rem; margin-bottom:1.5rem; text-align:left;">
+        <div style="font-size:1.15rem; font-weight:800; color:#5b21b6; margin-bottom:0.4rem; display:flex; justify-content:space-between;">
+          <span>班級：<span id="confirmClassDisplay" style="color:#7c3aed;">-</span></span>
+          <span>座號：<span id="confirmSeatDisplay" style="color:#7c3aed;">-</span> 號</span>
+        </div>
+        <div style="font-size:1.15rem; font-weight:800; color:#5b21b6;">
+          學生姓名：<span id="confirmNameDisplay" style="color:#0f172a;">-</span>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:0.8rem; justify-content:center;">
+        <button type="button" id="btnConfirmModify" style="flex:1; padding:0.75rem; border-radius:10px; border:1.5px solid #cbd5e1; background:#ffffff; color:#475569; font-weight:700; font-size:1rem; cursor:pointer;">
+          ✏️ 填錯了，去修正
+        </button>
+        <button type="button" id="btnConfirmSubmit" style="flex:1.2; padding:0.75rem; border-radius:10px; border:none; background:linear-gradient(135deg, #7c3aed, #5b21b6); color:#ffffff; font-weight:800; font-size:1rem; cursor:pointer; box-shadow:0 4px 12px rgba(124,58,237,0.3);">
+          ✅ 確認無誤，正式交卷
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 訊息提示 -->
+  <div class="cyber-toast" id="cyberToast"></div>
+
+  <!-- 引入主腳本 (附帶版本號強制作廢舊快取) -->
+  <script src="defense.js?v=5.0"></script>
+</body>
+</html>

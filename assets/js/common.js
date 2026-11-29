@@ -24,6 +24,14 @@ const COURSE_CONFIG = {
       status: "active"
     },
     {
+      id: "3-3",
+      file: "3-3-defense.html",
+      title: "【單元 3-3】人體的防禦作用 數位互動學習單",
+      badge: "上學期 · 免疫防禦",
+      desc: "工作細胞第03話、三道防線特性接力、病毒躲入細胞與特殊白血球、疫苗記憶性隨堂測驗",
+      status: "active"
+    },
+    {
       id: "4-2",
       file: "4-2-endocrine.html",
       title: "【單元 4-2】內分泌系統 數位互動學習單",
