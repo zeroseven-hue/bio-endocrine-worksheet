@@ -480,7 +480,7 @@ function handleSubmit() {
     return;
   }
   if (!data.sName || data.sName.length < 2) {
-    alert("⚠️ 請填寫學生【真實姓名】（2~5 字中文，嚴禁暱稱！非真實姓名或填寫錯誤會扣總成績）！");
+    alert("⚠️ 請填寫中文真實【姓名】（2~5 字，嚴禁暱稱，填寫不實或錯誤將扣總成績）！");
     switchToStep("1");
     document.getElementById("studentName").focus();
     return;
