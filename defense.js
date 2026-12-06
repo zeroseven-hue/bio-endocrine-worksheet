@@ -75,6 +75,16 @@ const MCQ_ANSWERS = {
 
 // DOM 初始化
 document.addEventListener("DOMContentLoaded", () => {
+  // 支援派卷大廳 ?reset=1 清除上一位學生平板殘留資料
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get("reset") === "1") {
+    localStorage.removeItem(STORAGE_KEY_DATA);
+    localStorage.removeItem(STORAGE_KEY_SUBMITTED);
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }
+
   initDropdowns();
   bindStepperEvents();
   bindFormEvents();
@@ -291,7 +301,7 @@ function handleSubmit() {
   }
   const validChineseRegex = /^[\u4e00-\u9fa5]{2,5}$/;
   if (!validChineseRegex.test(data.sName)) {
-    alert("⚠️ 請填寫中文真實【姓名】（2~5 字，嚴禁暱稱，填寫不實或錯誤將扣總成績）！");
+    alert("⚠️ 請填寫中文真實【姓名】（2~5 字，填寫錯誤將酌扣成績）！");
     document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
     document.getElementById("studentName").focus();
     return;
