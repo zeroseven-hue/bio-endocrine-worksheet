@@ -105,7 +105,7 @@ function initDropdowns() {
   const classSelect = document.getElementById("studentClass");
   const seatSelect = document.getElementById("studentSeat");
 
-  // 701 - 710 班
+  // 701 - 710 班、7甲、7乙、7丙
   for (let i = 1; i <= 10; i++) {
     const opt = document.createElement("option");
     const val = `7${i < 10 ? '0' + i : i}`;
@@ -113,6 +113,12 @@ function initDropdowns() {
     opt.textContent = `${val} 班`;
     classSelect.appendChild(opt);
   }
+  ["7甲", "7乙", "7丙"].forEach(val => {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = `${val} 班`;
+    classSelect.appendChild(opt);
+  });
 
   // 01 - 35 號 (嚴格鎖定前導零)
   for (let i = 1; i <= 35; i++) {

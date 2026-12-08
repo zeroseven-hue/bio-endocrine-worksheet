@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>國中生物 數位互動學習單 派發與總覽大廳</title>
-  <link rel="stylesheet" href="assets/css/hub.css?v=2.1">
+  <link rel="stylesheet" href="assets/css/hub.css?v=2.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -142,7 +142,7 @@
       </p>
 
       <div class="dispatch-controls">
-        <select id="selectDispatchSheet" class="form-control" style="font-weight: 700; font-size: 1.05rem;">
+        <select id="selectDispatchSheet" class="form-control" style="font-weight: 700;">
           <option value="3-2-circulation.html" data-title="【單元 3-2】人體的循環 ✕ 工作細胞 數位互動學習單">【單元 3-2】人體的循環 ✕《工作細胞》第08話 數位互動學習單 (個人版)</option>
           <option value="3-3-defense-ep1.html" data-title="【單元 3-3 (第01話)】人體的防禦作用 ✕《工作細胞》肺炎鏈球菌">【單元 3-3 (第01話)】人體的防禦作用 ✕《工作細胞》肺炎鏈球菌 (個人版)</option>
           <option value="3-3-defense.html" data-title="【單元 3-3 (第03話)】人體的防禦作用 ✕《工作細胞》流行性感冒" selected>【單元 3-3 (第03話)】人體的防禦作用 ✕《工作細胞》流行性感冒 (個人版)</option>
@@ -350,7 +350,7 @@
   </div>
 
   <!-- 引入共用設定與工具函式 (附帶版本號強制作廢舊快取) -->
-  <script src="assets/js/common.js?v=2.2"></script>
+  <script src="assets/js/common.js?v=2.3"></script>
   <script>
     let currentDispatchTargetUrl = "";
     let currentDispatchTitle = "";
@@ -374,13 +374,13 @@
           text: currentDispatchTargetUrl,
           width: 200,
           height: 200,
-          colorDark: "#7c3aed",
+          colorDark: "#3b0764",
           colorLight: "#FFFFFF",
           correctLevel: QRCode.CorrectLevel.M
         });
       } else {
         const img = document.createElement('img');
-        img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&color=0284c7&data=' + encodeURIComponent(currentDispatchTargetUrl);
+        img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&color=3b0764&data=' + encodeURIComponent(currentDispatchTargetUrl);
         img.alt = 'QR Code';
         qrContainer.appendChild(img);
       }

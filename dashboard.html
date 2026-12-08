@@ -638,7 +638,7 @@
       </div>
 
       <div class="dashboard-toolbar">
-        <!-- 班級選擇 (701~710) -->
+        <!-- 班級選擇 (701~710、7甲、7乙、7丙) -->
         <select id="selectClass" class="tool-select" onchange="handleClassOrUnitChange()">
           <option value="701">701 班</option>
           <option value="702">702 班</option>
@@ -650,6 +650,9 @@
           <option value="708">708 班</option>
           <option value="709">709 班</option>
           <option value="710">710 班</option>
+          <option value="7甲">7甲 班</option>
+          <option value="7乙">7乙 班</option>
+          <option value="7丙">7丙 班</option>
         </select>
 
         <!-- 單元選擇 (可共用切換任意生物學習單) -->
@@ -963,7 +966,7 @@
       }
 
       try {
-        const fetchUrl = `${COURSE_CONFIG.gasEndpoint}?action=getRecords&sheetId=${unitVal}&studentClass=${classVal}`;
+        const fetchUrl = `${COURSE_CONFIG.gasEndpoint}?action=getRecords&sheetId=${encodeURIComponent(unitVal)}&studentClass=${encodeURIComponent(classVal)}`;
         const res = await fetch(fetchUrl);
         const data = await res.json();
 

@@ -128,6 +128,12 @@ function initClassSeatDropdowns() {
       opt.textContent = `${c} 班`;
       classSelect.appendChild(opt);
     }
+    ["7甲", "7乙", "7丙"].forEach(val => {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = `${val} 班`;
+      classSelect.appendChild(opt);
+    });
   }
 
   if (seatSelect && seatSelect.options.length <= 1) {

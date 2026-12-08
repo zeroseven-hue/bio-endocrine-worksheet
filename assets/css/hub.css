@@ -23,6 +23,11 @@
   padding: 0;
 }
 
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
   background-color: var(--bg-color);
@@ -125,11 +130,13 @@ body {
 /* 👨‍🏫 教師一鍵課堂派發與 QR Code 投影面板 */
 .dispatch-card {
   background: var(--card-bg);
-  border: 2px solid #7dd3fc;
+  border: 2px solid #c4b5fd;
   border-radius: 14px;
   padding: 24px 28px;
   margin-bottom: 32px;
   box-shadow: 0 4px 20px rgba(124, 58, 237, 0.12);
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .dispatch-header {
@@ -148,16 +155,17 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .dispatch-badge {
-  background: #e0f2fe;
+  background: #f3e8ff;
   color: #6d28d9;
   font-size: 0.85rem;
   font-weight: 800;
   padding: 4px 10px;
   border-radius: 20px;
-  border: 1px solid #bae6fd;
+  border: 1px solid #d8b4fe;
 }
 
 .dispatch-controls {
@@ -166,10 +174,14 @@ body {
   align-items: center;
   flex-wrap: wrap;
   margin-top: 14px;
+  max-width: 100%;
 }
 
 .form-control {
-  flex: 1 1 280px;
+  flex: 1 1 260px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
   padding: 12px 14px;
   font-size: 1rem;
   border: 1.5px solid var(--border-color);
@@ -178,6 +190,8 @@ body {
   outline: none;
   color: var(--text-main);
   transition: all 0.2s;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .form-control:focus {
@@ -238,14 +252,26 @@ body {
 .qr-box-whiteboard {
   background: #ffffff;
   border: 2px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
+  border-radius: 12px;
+  padding: 14px;
   text-align: center;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+.qr-box-whiteboard img,
+.qr-box-whiteboard canvas {
+  display: block;
+  margin: 0 auto;
+  max-width: 100% !important;
+  height: auto !important;
 }
 
 .dispatch-info {
-  flex: 1 1 300px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .dispatch-info-title {
@@ -292,7 +318,7 @@ body {
 /* 學習單網格卡片 */
 .sheet-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 20px;
 }
 
@@ -593,4 +619,149 @@ body {
   border-radius: 8px;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* ==================== 手機與平板全裝置 RWD ==================== */
+.wb-modal-overlay {
+  overflow-y: auto;
+}
+
+.wb-modal-card {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.wb-qr-frame {
+  max-width: 100%;
+}
+
+.wb-qr-frame img,
+.wb-qr-frame canvas {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+@media (max-width: 768px) {
+  .navbar {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .navbar-brand {
+    font-size: 1.05rem;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .btn-nav {
+    padding: 7px 12px;
+    font-size: 0.85rem;
+  }
+  .container {
+    padding: 16px 12px 48px;
+  }
+  .hero-banner {
+    padding: 22px 18px;
+    margin-bottom: 18px;
+  }
+  .hero-banner h1 {
+    font-size: 1.35rem;
+    line-height: 1.35;
+  }
+  .hero-banner p {
+    font-size: 0.9rem;
+  }
+  .dispatch-card {
+    padding: 16px 14px;
+    margin-bottom: 22px;
+  }
+  .dispatch-title {
+    font-size: 1.08rem;
+    line-height: 1.4;
+  }
+  .dispatch-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .form-control {
+    flex: 1 1 auto;
+    width: 100% !important;
+    max-width: 100% !important;
+    font-size: 0.95rem !important;
+    padding: 10px 12px;
+  }
+  .btn-dispatch {
+    width: 100%;
+    justify-content: center;
+    padding: 11px 16px;
+    font-size: 0.95rem;
+  }
+  .dispatch-preview-area.active {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .qr-box-whiteboard {
+    margin: 0 auto;
+    width: fit-content;
+    max-width: 100%;
+  }
+  .dispatch-info {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+  .dispatch-info-title {
+    font-size: 1.05rem;
+    line-height: 1.4;
+  }
+  .dispatch-info-url {
+    font-size: 0.82rem;
+  }
+  .chapter-heading {
+    font-size: 1.2rem;
+    flex-wrap: wrap;
+    margin: 24px 0 12px;
+  }
+  .sheet-card {
+    padding: 16px 14px;
+  }
+  .sheet-card-title {
+    font-size: 1.08rem;
+  }
+  .sheet-card-footer {
+    flex-direction: column;
+  }
+  .wb-modal-overlay {
+    padding: 12px;
+  }
+  .wb-modal-card {
+    padding: 22px 16px;
+    border-radius: 16px;
+  }
+  .wb-title {
+    font-size: 1.2rem;
+    line-height: 1.35;
+    padding: 0 24px;
+  }
+  .wb-tip-main {
+    font-size: 0.95rem;
+  }
+  .wb-qr-frame {
+    padding: 12px;
+  }
+  .wb-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wb-modal-footer .btn-dispatch,
+  .wb-modal-footer .btn-wb-close {
+    width: 100%;
+    justify-content: center;
+  }
 }

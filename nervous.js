@@ -67,6 +67,12 @@ function initDropdowns() {
       opt.textContent = String(c); // 純數字，無「班」字
       sel.appendChild(opt);
     }
+    ["7甲", "7乙", "7丙"].forEach(val => {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    });
   });
 
   const studentSeat = document.getElementById("studentSeat");

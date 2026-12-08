@@ -4,8 +4,8 @@
    ========================================================================== */
 
 const COURSE_CONFIG = {
-  // 班級陣列：701 至 710
-  classes: ['701', '702', '703', '704', '705', '706', '707', '708', '709', '710'],
+  // 班級陣列：701 至 710、7甲、7乙、7丙
+  classes: ['701', '702', '703', '704', '705', '706', '707', '708', '709', '710', '7甲', '7乙', '7丙'],
 
   // 座號上限：國中現場標準 1 ~ 35 號
   maxSeatNumber: 35,
@@ -189,13 +189,13 @@ function showQrModal(targetUrl, titleText) {
         text: targetUrl,
         width: 260,
         height: 260,
-        colorDark: "#6d28d9",
+        colorDark: "#3b0764",
         colorLight: "#FFFFFF",
         correctLevel: QRCode.CorrectLevel.M
       });
     } else {
       const img = document.createElement('img');
-      img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&color=6d28d9&data=' + encodeURIComponent(targetUrl);
+      img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&color=3b0764&data=' + encodeURIComponent(targetUrl);
       img.alt = 'QR Code';
       container.appendChild(img);
     }
