@@ -507,6 +507,23 @@ function bindInputListeners() {
       startFreshBioQuiz();
     });
   }
+
+  // 頁尾快捷鈕：換下一位／換下一組同學清空平板
+  const btnNextStudentInline = document.getElementById("btnNextStudentInline");
+  if (btnNextStudentInline) {
+    btnNextStudentInline.addEventListener("click", () => startFreshBioQuiz());
+    if (localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV)) {
+      btnNextStudentInline.classList.remove("hidden");
+    }
+  }
+
+  const btnNextGroupInline = document.getElementById("btnNextGroupInline");
+  if (btnNextGroupInline) {
+    btnNextGroupInline.addEventListener("click", () => startFreshBioQuiz());
+    if (localStorage.getItem(STORAGE_KEY_SUBMIT_GROUP)) {
+      btnNextGroupInline.classList.remove("hidden");
+    }
+  }
 }
 
 function triggerAutoSave() {
@@ -1203,6 +1220,8 @@ function sendToGAS(payload, score) {
 
   scoreVal.textContent = score;
   modal.classList.remove("hidden");
+  const inlineShortcut = document.getElementById(payload.mode === "individual" ? "btnNextStudentInline" : "btnNextGroupInline");
+  if (inlineShortcut) inlineShortcut.classList.remove("hidden");
 
   scoreStatus.textContent = "📡 正在向課堂伺服器同步成績，請稍候...";
   detailsBox.innerHTML = `

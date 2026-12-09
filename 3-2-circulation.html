@@ -1096,10 +1096,13 @@
           </div>
         </div>
 
-        <!-- 交卷按鈕 -->
-        <div style="margin-top:2rem; text-align:center;">
+        <!-- 交卷與頁尾換下一位快捷按鈕 -->
+        <div style="margin-top:2rem; text-align:center; display:flex; flex-direction:column; align-items:center; gap:0.75rem;">
           <button type="button" class="cyber-btn primary-btn" id="btnSubmitAll" style="font-size:1.15rem; padding:0.85rem 2.5rem; width:100%; max-width:400px;">
             🚀 確認完成，立即交卷評分！
+          </button>
+          <button type="button" class="cyber-btn secondary-btn hidden" id="btnNextStudentInline" style="font-size:1rem; padding:0.75rem 2rem; width:100%; max-width:400px; border-color:#f59e0b; color:#b45309; background:#fffbeb; font-weight:800;">
+            🔄 換下一位同學（清空平板）
           </button>
         </div>
 
@@ -1156,7 +1159,7 @@
     </div>
   </div>
 
-  <script src="circulation.js?v=5.5"></script>
+  <script src="circulation.js?v=5.7"></script>
 
   <!-- 🛡️ 交卷前【身分再次核對】防呆確認 Modal -->
   <div id="identityConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); z-index:99999; justify-content:center; align-items:center;">

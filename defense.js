@@ -250,8 +250,27 @@ function seekVideoTo(seconds) {
   }), "*");
 }
 
-// 綁定表單變更自動暫存
+// 綁定表單變更自動暫存（含換班防呆提醒）
 function bindFormEvents() {
+  // 換班提醒：必須在 saveFormData() 覆寫暫存前偵測
+  const classEl = document.getElementById("studentClass");
+  if (classEl) {
+    classEl.addEventListener("change", () => {
+      const raw = localStorage.getItem(STORAGE_KEY_DATA);
+      if (!raw) return;
+      try {
+        const d = JSON.parse(raw);
+        const newCls = classEl.value;
+        if (d.sClass && newCls && d.sClass !== newCls && (d.sSeat || d.sName)) {
+          if (confirm(`⚠️ 系統偵測到班級已切換為【${newCls} 班】！\n\n是否清空上一班（${d.sClass} 班）的座號姓名與作答紀錄，開始全新作答？`)) {
+            startFreshQuiz(true);
+            classEl.value = newCls;
+          }
+        }
+      } catch (e) {}
+    });
+  }
+
   const inputs = document.querySelectorAll("select, input");
   inputs.forEach(input => {
     input.addEventListener("change", () => {

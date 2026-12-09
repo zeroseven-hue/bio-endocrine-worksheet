@@ -433,6 +433,25 @@ function updateCenterNodeStatus() {
 
 // ==================== 5. 輸入監聽與 localStorage 本地自動暫存 ====================
 function bindInputListeners() {
+  // 換班防呆提醒（個人／小組皆支援）
+  const stdClsEl = document.getElementById("studentClass");
+  if (stdClsEl) {
+    stdClsEl.addEventListener("change", () => {
+      const savedIndiv = localStorage.getItem(STORAGE_KEY_INDIV);
+      if (savedIndiv) {
+        try {
+          const d = JSON.parse(savedIndiv);
+          const newCls = stdClsEl.value;
+          if (d.class && newCls && d.class !== newCls && (d.seat || d.name)) {
+            if (confirm(`⚠️ 系統偵測到班級已切換為【${newCls} 班】！\n\n是否清空上一班（${d.class} 班）的座號姓名與作答紀錄，開始全新作答？`)) {
+              startFreshBioQuiz("individual", true);
+            }
+          }
+        } catch (e) {}
+      }
+    });
+  }
+
   // 所有 input / select / textarea 變更皆觸發微緩衝暫存
   document.addEventListener("input", (e) => {
     if (e.target.matches("input, select, textarea")) {
@@ -464,6 +483,23 @@ function bindInputListeners() {
     btnModalFresh.addEventListener("click", () => {
       startFreshBioQuiz(resultMode);
     });
+  }
+
+  // 頁尾快捷鈕：換下一位／換下一組同學清空平板
+  const btnNextStudentInline = document.getElementById("btnNextStudentInline");
+  if (btnNextStudentInline) {
+    btnNextStudentInline.addEventListener("click", () => startFreshBioQuiz("individual"));
+    if (localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV)) {
+      btnNextStudentInline.classList.remove("hidden");
+    }
+  }
+
+  const btnNextGroupInline = document.getElementById("btnNextGroupInline");
+  if (btnNextGroupInline) {
+    btnNextGroupInline.addEventListener("click", () => startFreshBioQuiz("group"));
+    if (localStorage.getItem(STORAGE_KEY_SUBMIT_GROUP)) {
+      btnNextGroupInline.classList.remove("hidden");
+    }
   }
 }
 
@@ -922,6 +958,8 @@ async function sendToGAS(payload, score) {
   status.textContent = uploading;
   details.textContent = `${isIndividual ? "個人學習單" : "小組學習單"} ｜ ${identity}`;
   document.getElementById("resultModal").classList.remove("hidden");
+  const inlineShortcut = document.getElementById(isIndividual ? "btnNextStudentInline" : "btnNextGroupInline");
+  if (inlineShortcut) inlineShortcut.classList.remove("hidden");
 
   const controller = new AbortController();
   const timeout = isIndividual ? setTimeout(() => controller.abort(), 25000) : null;

@@ -676,6 +676,9 @@
             </div>
             <div class="action-buttons">
               <button type="button" class="cyber-btn secondary-btn prev-step-btn" data-prev="6">⏮ 上一關</button>
+              <button type="button" class="cyber-btn secondary-btn hidden" id="btnNextStudentInline" style="border-color:#f59e0b; color:#b45309; background:#fffbeb; font-weight:800;">
+                🔄 換下一位同學（清空平板）
+              </button>
               <button type="button" class="cyber-btn glow-submit-btn" id="btnSubmitIndividual">
                 <span class="btn-icon">🚀</span>
                 <span class="btn-text">完成作答 ｜ 結算成績並送出</span>
@@ -1494,6 +1497,9 @@
           ⚠️ 小組送出防呆：請確保完成任務一至任務三，且出席組員皆有認領參與！
         </div>
         <div class="action-buttons">
+          <button type="button" class="cyber-btn secondary-btn hidden" id="btnNextGroupInline" style="border-color:#f59e0b; color:#b45309; background:#fffbeb; font-weight:800;">
+            🔄 換下一組同學（清空平板）
+          </button>
           <button type="button" class="cyber-btn glow-submit-btn" id="btnSubmitGroup">
             <span class="btn-icon">🤝</span>
             <span class="btn-text">小組全員到齊 ｜ 提交統整報告</span>
@@ -1543,7 +1549,7 @@
   <div class="cyber-toast" id="cyberToast"></div>
 
   <!-- 引入主腳本 (附帶版本號強制作廢舊快取) -->
-  <script src="game.js?v=5.5"></script>
+  <script src="game.js?v=5.7"></script>
 
 
 

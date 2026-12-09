@@ -114,6 +114,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ⑤ 身分覆核門禁檢查
   checkStudentIdentityAndStatus();
+
+  // ⑥ 若已交卷則顯示頁尾「換下一位同學」快捷按鈕
+  if (localStorage.getItem(STORAGE_KEY_SUBMITTED)) {
+    const inlineBtn = document.getElementById("btnNextStudentInline");
+    if (inlineBtn) inlineBtn.classList.remove("hidden");
+  }
 });
 
 // 初始化班級座號
@@ -188,6 +194,25 @@ function bindEventListeners() {
     });
   });
 
+  // 換班防呆提醒：必須在 saveFormData() 覆寫暫存前偵測
+  const classEl = document.getElementById("studentClass");
+  if (classEl) {
+    classEl.addEventListener("change", () => {
+      const raw = localStorage.getItem(STORAGE_KEY_DATA);
+      if (!raw) return;
+      try {
+        const d = JSON.parse(raw);
+        const newCls = classEl.value;
+        if (d.sClass && newCls && d.sClass !== newCls && (d.sSeat || d.sName)) {
+          if (confirm(`⚠️ 系統偵測到班級已切換為【${newCls} 班】！\n\n是否清空上一班（${d.sClass} 班）的座號姓名與作答紀錄，開始全新作答？`)) {
+            startFreshQuiz(true);
+            classEl.value = newCls;
+          }
+        }
+      } catch (e) {}
+    });
+  }
+
   // 表單輸入自動暫存 (防丟失)
   const formInputs = document.querySelectorAll("input, select");
   formInputs.forEach(input => {
@@ -214,14 +239,21 @@ function bindEventListeners() {
     });
   }
 
+  const handleNextStudentReset = () => {
+    if (confirm("確認完成並換下一位同學？\n\n點擊「確定」將清空本平板的所有填答與姓名資料，讓下一位同學全新作答！")) {
+      startFreshQuiz(true);
+      location.reload();
+    }
+  };
+
   const btnNextStudentReset = document.getElementById("btnNextStudentReset");
   if (btnNextStudentReset) {
-    btnNextStudentReset.addEventListener("click", () => {
-      if (confirm("確認換下一位同學？這將會清空本平板的當前作答內容！")) {
-        startFreshQuiz(true);
-        location.reload();
-      }
-    });
+    btnNextStudentReset.addEventListener("click", handleNextStudentReset);
+  }
+
+  const btnNextStudentInline = document.getElementById("btnNextStudentInline");
+  if (btnNextStudentInline) {
+    btnNextStudentInline.addEventListener("click", handleNextStudentReset);
   }
 
   // 身分門禁 Modal 按鈕
@@ -559,11 +591,14 @@ function executeFinalSubmit(data) {
   `;
   document.getElementById("resultModal").classList.remove("hidden");
 
-  // 標記已交卷
+  // 標記已交卷，並顯示頁尾「換下一位同學」快捷按鈕
   localStorage.setItem(STORAGE_KEY_SUBMITTED, JSON.stringify({
     score: totalScore,
     timestamp: Date.now()
   }));
+  localStorage.setItem(STORAGE_KEY_TIMESTAMP, Date.now().toString());
+  const inlineBtn = document.getElementById("btnNextStudentInline");
+  if (inlineBtn) inlineBtn.classList.remove("hidden");
 
   // 背景自動提交後端 GAS (8 秒 Wi-Fi 降級防禦)
   submitToGasBackend(data, totalScore, task1To6Score, mcqScore);
