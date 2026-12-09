@@ -5,6 +5,7 @@
 
 const STORAGE_KEY_PREFIX = "bio_3_3_defense_ep1_";
 const STORAGE_KEY_DATA = `${STORAGE_KEY_PREFIX}form_data`;
+const STORAGE_KEY_TIMESTAMP = `${STORAGE_KEY_PREFIX}last_active`;
 const STORAGE_KEY_SUBMITTED = `${STORAGE_KEY_PREFIX}is_submitted`;
 
 // 正課通用 GAS 網址 (與 3-2, 3-3, 4-1, 4-2 完全一致)
@@ -75,30 +76,101 @@ const MCQ_ANSWERS = {
 
 // DOM 初始化
 document.addEventListener("DOMContentLoaded", () => {
-  // 支援派卷大廳 ?reset=1 清除上一位學生平板殘留資料
+  // 1. 支援派卷大廳 ?reset=1 清除上一位學生平板殘留資料
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get("reset") === "1") {
     localStorage.removeItem(STORAGE_KEY_DATA);
+    localStorage.removeItem(STORAGE_KEY_TIMESTAMP);
     localStorage.removeItem(STORAGE_KEY_SUBMITTED);
     if (window.history && window.history.replaceState) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }
 
+  // 2. 平板車四重防護：超過 40 分鐘（換班上課）自動清空前一位作答紀錄
+  checkBioSessionTimeout();
+
   initDropdowns();
   bindStepperEvents();
   bindFormEvents();
   restoreFormData();
 
-  // 若先前已交卷，載入提示
+  // 3. 偵測平板殘留前一位同學資料時，彈出【身分覆核門禁】確認或一鍵清空
+  checkStudentIdentityAndStatus();
+
+  // 若先前已交卷，顯示下方「換下一位同學」快捷按鈕
   const submittedRecord = localStorage.getItem(STORAGE_KEY_SUBMITTED);
   if (submittedRecord) {
+    const inlineBtn = document.getElementById("btnNextStudentInline");
+    if (inlineBtn) inlineBtn.classList.remove("hidden");
     try {
       const rec = JSON.parse(submittedRecord);
       showToast(`歡迎回來！您先前已完成交卷（總分：${rec.score} 分）`);
     } catch(e) {}
   }
 });
+
+// 40 分鐘跨節超時自動清空（平板車防護）
+function checkBioSessionTimeout() {
+  const lastTime = localStorage.getItem(STORAGE_KEY_TIMESTAMP);
+  if (lastTime) {
+    const elapsed = Date.now() - parseInt(lastTime, 10);
+    if (elapsed > 40 * 60 * 1000) {
+      localStorage.removeItem(STORAGE_KEY_DATA);
+      localStorage.removeItem(STORAGE_KEY_TIMESTAMP);
+      localStorage.removeItem(STORAGE_KEY_SUBMITTED);
+    }
+  }
+}
+
+// 身分覆核門禁 Modal（防止上一位忘記清空導致下一位誤蓋成績）
+function checkStudentIdentityAndStatus() {
+  const savedDataRaw = localStorage.getItem(STORAGE_KEY_DATA);
+  if (!savedDataRaw) return;
+  try {
+    const data = JSON.parse(savedDataRaw);
+    if (data.sClass && data.sSeat && data.sName) {
+      const modal = document.getElementById("identityVerifyModal");
+      const nameSpan = document.getElementById("savedClassSeatName");
+      if (modal && nameSpan) {
+        nameSpan.textContent = `${data.sClass} 班 ${data.sSeat} 號 ${data.sName}`;
+        modal.classList.remove("hidden");
+      }
+    }
+  } catch (e) {}
+}
+
+// 一鍵乾淨重置（確認清除並換下一位同學作答）
+function startFreshQuiz(isNewStudent) {
+  localStorage.removeItem(STORAGE_KEY_DATA);
+  localStorage.removeItem(STORAGE_KEY_TIMESTAMP);
+  localStorage.removeItem(STORAGE_KEY_SUBMITTED);
+
+  document.querySelectorAll("input").forEach(i => {
+    if (i.type === "radio" || i.type === "checkbox") i.checked = false;
+    else i.value = "";
+  });
+
+  document.querySelectorAll("select").forEach(s => {
+    s.selectedIndex = 0;
+  });
+
+  document.querySelectorAll(".choice-opt-label").forEach(l => {
+    l.classList.remove("is-selected", "is-correct-target", "is-wrong-target");
+  });
+
+  document.querySelectorAll(".explain-card").forEach(el => el.remove());
+
+  const inlineBtn = document.getElementById("btnNextStudentInline");
+  if (inlineBtn) inlineBtn.classList.add("hidden");
+
+  switchToStep("1");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  if (isNewStudent) {
+    showToast("✅ 已清空平板作答資料，請下一位同學填寫！");
+  }
+}
 
 // 初始化班級座號下拉選單
 function initDropdowns() {
@@ -192,6 +264,47 @@ function bindFormEvents() {
   if (submitBtn) {
     submitBtn.addEventListener("click", handleSubmit);
   }
+
+  // 成果卡按鈕：關閉檢視解析 / 換下一位同學清空平板
+  const btnCloseResult = document.getElementById("btnCloseResult");
+  if (btnCloseResult) {
+    btnCloseResult.addEventListener("click", () => {
+      document.getElementById("resultModal").classList.add("hidden");
+    });
+  }
+
+  const handleNextStudentReset = () => {
+    if (confirm("確認完成並換下一位同學？\n\n點擊「確定」將清空本平板的所有填答與姓名資料，讓下一位同學全新作答！")) {
+      startFreshQuiz(true);
+      location.reload();
+    }
+  };
+
+  const btnNextStudentReset = document.getElementById("btnNextStudentReset");
+  if (btnNextStudentReset) {
+    btnNextStudentReset.addEventListener("click", handleNextStudentReset);
+  }
+
+  const btnNextStudentInline = document.getElementById("btnNextStudentInline");
+  if (btnNextStudentInline) {
+    btnNextStudentInline.addEventListener("click", handleNextStudentReset);
+  }
+
+  // 身分覆核門禁按鈕
+  const btnContinueDraft = document.getElementById("btnContinueDraft");
+  if (btnContinueDraft) {
+    btnContinueDraft.addEventListener("click", () => {
+      document.getElementById("identityVerifyModal").classList.add("hidden");
+    });
+  }
+
+  const btnResetForNewStudent = document.getElementById("btnResetForNewStudent");
+  if (btnResetForNewStudent) {
+    btnResetForNewStudent.addEventListener("click", () => {
+      startFreshQuiz(true);
+      document.getElementById("identityVerifyModal").classList.add("hidden");
+    });
+  }
 }
 
 // 選項樣式動態更新 (選中高亮)
@@ -237,6 +350,7 @@ function getFormData() {
 function saveFormData() {
   const data = getFormData();
   localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(data));
+  localStorage.setItem(STORAGE_KEY_TIMESTAMP, Date.now().toString());
   const badge = document.getElementById("autoSaveBadge");
   if (badge) {
     badge.innerHTML = `<span class="save-icon">💾</span> 本地已自動暫存`;
@@ -377,11 +491,14 @@ function executeFinalSubmit(data) {
   `;
   document.getElementById("resultModal").classList.remove("hidden");
 
-  // 本地標記已繳交
+  // 本地標記已繳交，並開啟下方「換下一位同學」快捷鈕
   localStorage.setItem(STORAGE_KEY_SUBMITTED, JSON.stringify({
     score: totalScore,
     timestamp: Date.now()
   }));
+  localStorage.setItem(STORAGE_KEY_TIMESTAMP, Date.now().toString());
+  const inlineBtn = document.getElementById("btnNextStudentInline");
+  if (inlineBtn) inlineBtn.classList.remove("hidden");
 
   // 自動平滑滾動切換至任務三展示解析
   switchToStep("3");

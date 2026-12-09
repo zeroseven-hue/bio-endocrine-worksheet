@@ -1232,6 +1232,9 @@
 
         <div class="defense-footer-nav">
           <button type="button" class="cyber-btn secondary-btn" onclick="switchToStep('2')">⬅ 上一關</button>
+          <button type="button" id="btnNextStudentInline" class="cyber-btn secondary-btn hidden" style="border-color:#f59e0b; color:#b45309; background:#fffbeb;">
+            🔄 換下一位同學（清空平板）
+          </button>
           <button type="button" id="btnSubmitAll" class="cyber-btn primary-btn submit-hero-btn">
             🚀 檢查完成，正式交卷！
           </button>
@@ -1241,7 +1244,27 @@
     </div>
   </main>
 
-  <!-- 成果卡 / 成績回饋 Modal -->
+  <!-- 🛡️ 平板車四重防護 Modal 1：身分覆核門禁（防前一位同學殘留誤交／覆蓋） -->
+  <div id="identityVerifyModal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width:460px; text-align:center; border:2px solid #7c3aed;">
+      <div style="font-size:2.8rem; margin-bottom:0.4rem;">🛡️</div>
+      <h3 style="font-size:1.3rem; font-weight:900; color:#5b21b6; margin-bottom:0.5rem;">偵測到平板存有作答紀錄</h3>
+      <p style="color:#475569; font-size:0.95rem; line-height:1.6; margin-bottom:1rem;">
+        上一位同學填寫資料為：<br>
+        <span id="savedClassSeatName" style="display:inline-block; margin-top:6px; padding:6px 14px; border-radius:10px; background:#fef3c7; color:#b45309; font-weight:900; font-size:1.08rem;">---</span>
+      </p>
+      <div style="display:flex; flex-direction:column; gap:0.7rem; margin-top:1.25rem;">
+        <button type="button" class="cyber-btn primary-btn" id="btnContinueDraft" style="width:100%;">
+          🙋‍♂️ 我是該生，繼續作答
+        </button>
+        <button type="button" class="cyber-btn secondary-btn" id="btnResetForNewStudent" style="width:100%; border-color:#ef4444; color:#dc2626; background:#fef2f2;">
+          🔄 不是我！我是新同學（一鍵清空上一位）
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 成果卡 / 成績回饋 Modal (雙向按鈕：檢視解析 + 換下一位同學清空) -->
   <div id="resultModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-header">
@@ -1261,11 +1284,16 @@
           </div>
         </div>
         <div style="background:#f8fafc; border-radius:10px; padding:0.9rem; margin-top:1rem; border:1px solid #e2e8f0; font-size:0.88rem; color:#64748b; line-height:1.5;">
-          💡 <strong>課堂解析已解鎖：</strong>系統已為您在第 3 關下方標註每題正解並展示課本詳盡解析，請捲動畫面複習！
+          💡 <strong>課堂解析已解鎖：</strong>可先點「檢視題目解析」複習；若為共用平板，離場前請點「<strong>換下一位同學全新作答</strong>」清空資料！
         </div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="cyber-btn primary-btn" onclick="document.getElementById('resultModal').classList.add('hidden')">檢視題目解析 ➔</button>
+      <div class="modal-footer" style="display:flex; flex-direction:column; gap:0.65rem;">
+        <button type="button" class="cyber-btn secondary-btn" id="btnCloseResult" style="width:100%;">
+          👀 檢視題目解析 ➔
+        </button>
+        <button type="button" class="cyber-btn primary-btn" id="btnNextStudentReset" style="width:100%; background:linear-gradient(135deg, #10b981, #059669); border:none;">
+          🔄 確認完成，清除並換下一位同學
+        </button>
       </div>
     </div>
   </div>
@@ -1302,6 +1330,6 @@
   <div class="cyber-toast" id="cyberToast"></div>
 
   <!-- 引入主腳本 (附帶版本號強制作廢舊快取) -->
-  <script src="defense.js?v=5.5"></script>
+  <script src="defense.js?v=5.6"></script>
 </body>
 </html>
