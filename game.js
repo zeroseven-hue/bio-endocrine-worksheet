@@ -19,6 +19,7 @@ let currentGland = "A";
 let autoSaveTimer = null;
 let lockedClassFromUrl = "";
 let isCurrentClassLocked = false;
+let isCloudDraftSupported = false; // 自動偵測 GAS 是否已部署新版 Code.gs，防止舊版把暫存誤寫成 0 分
 let lastCloudAutoSaveAt = 0;
 
 // ==================== 1. 初始化班級座號與事件掛載 ====================
@@ -54,9 +55,9 @@ document.addEventListener("DOMContentLoaded", () => {
   initExitGuard();
   checkBioStudentIdentityAndStatus();
 
-  // 查詢當前班級是否處於「🔒 下課暫停收卷」鎖定狀態
-  const initCls = document.getElementById("studentClass")?.value || lockedClassFromUrl;
-  if (initCls) checkClassLockStatus(initCls);
+  // 查詢當前班級是否處於「🔒 下課暫停收卷」鎖定狀態，並自動偵測 GAS 是否已部署新版 Code.gs
+  const initCls = document.getElementById("studentClass")?.value || lockedClassFromUrl || "701";
+  checkClassLockStatus(initCls);
 
   // 若記憶為小組模式，自動恢復上次開啟的任務子分頁
   const savedGroupTab = localStorage.getItem("BIO_ACTIVE_GROUP_TAB");
@@ -1501,15 +1502,20 @@ function shuffleWorksheetOptions() {
   });
 }
 
-/** 🔒 查詢當前班級是否處於「下課暫停收卷」鎖定狀態 */
+/** 🔒 查詢當前班級是否處於「下課暫停收卷」鎖定狀態（同時偵測新版 Code.gs 是否已部署） */
 async function checkClassLockStatus(cls) {
   if (!cls || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
   try {
     const res = await fetch(`${GAS_URL}?action=getClassLock&sheetId=4-2&studentClass=${encodeURIComponent(cls)}`);
     const data = await res.json();
-    if (data && data.status === "success") {
-      isCurrentClassLocked = Boolean(data.isLocked);
+    if (data && data.status === "success" && typeof data.isLocked === "boolean") {
+      isCloudDraftSupported = true;
+      isCurrentClassLocked = data.isLocked;
       updateClassLockBanner(cls);
+    } else {
+      isCloudDraftSupported = false;
+      const statusEl = document.getElementById("cloudDraftStatus");
+      if (statusEl) statusEl.textContent = "💾 目前僅啟用本機自動暫存（待老師更新部署 Code.gs 後即開啟雲端跨平板續寫）";
     }
   } catch (e) {}
 }
@@ -1549,6 +1555,19 @@ async function saveCloudDraft(isSilent) {
   }
 
   if (isSilent && Date.now() - lastCloudAutoSaveAt < 8000) return;
+
+  // 🛡️ 安全防護：若偵測到 GAS 仍是舊版 Code.gs，絕不送出 saveDraft POST（避免舊版後端誤寫成 0 分覆蓋正式成績！）
+  if (!isCloudDraftSupported) {
+    await checkClassLockStatus(cls);
+    if (!isCloudDraftSupported) {
+      saveCurrentData();
+      if (!isSilent) {
+        alert("💾 已先為您安全暫存於本機平板！\n\n（提醒：老師尚未更新部署新版 Google Apps Script，故目前暫停雲端草稿寫入，避免影響正式成績。）");
+      }
+      return;
+    }
+  }
+
   lastCloudAutoSaveAt = Date.now();
 
   saveCurrentData();
