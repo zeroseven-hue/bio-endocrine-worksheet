@@ -1287,13 +1287,15 @@
         } else if (currentDraftMap.has(seatStr)) {
           // 狀態 3.5：🟡 已雲端暫存進度（分節課作答中，尚未按正式交卷）
           const draft = currentDraftMap.get(seatStr);
+          const curUnit = document.getElementById('selectUnit')?.value || '4-2';
+          const totalSteps = curUnit === '4-1' ? 5 : 7;
           card.className = 'seat-card draft';
           card.querySelector('.seat-name').textContent = draft.studentName || '暫存中';
           card.querySelector('.seat-status-text').innerHTML = `
-            <span class="seat-draft-badge">🟡 暫存 ${draft.progressCount || 0}/7 關</span>
+            <span class="seat-draft-badge">🟡 暫存 ${draft.progressCount || 0}/${totalSteps} 關</span>
             <div style="font-size: 0.7rem; color: #a16207; margin-top: 2px;">尚未正式交卷</div>
           `;
-          card.onclick = () => showDraftDetailModal(draft);
+          card.onclick = () => showDraftDetailModal(draft, totalSteps);
         } else {
           // 狀態 4：未繳交
           card.className = 'seat-card missing';
@@ -1602,7 +1604,8 @@
     }
 
     // 17.5 🟡 檢視「跨節雲端暫存進度」彈窗（尚未正式交卷，但老師可直接查看學生寫到哪裡與預估分）
-    function showDraftDetailModal(draft) {
+    function showDraftDetailModal(draft, totalSteps) {
+      const stepsMax = totalSteps || (document.getElementById('selectUnit')?.value === '4-1' ? 5 : 7);
       document.getElementById('modalDetailTitle').textContent = `🟡 ${draft.studentClass} 班 ${draft.studentSeat} 號 ${draft.studentName}（雲端暫存中）`;
       let draftHtml = '';
       try {
@@ -1619,7 +1622,7 @@
 
       document.getElementById('modalDetailBody').innerHTML = `
         <div style="background: #fefce8; border: 1.5px solid #facc15; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.85rem; color: #854d0e; font-weight: 700;">
-          🟡 該生已完成 <b>${draft.progressCount || 0} / 7 關</b> 並暫存於雲端，尚未按下「正式交卷」。<br>
+          🟡 該生已完成 <b>${draft.progressCount || 0} / ${stepsMax} 關</b> 並暫存於雲端，尚未按下「正式交卷」。<br>
           📊 目前系統預估分：<b>${draft.previewScore || 0} 分</b> ｜ 最後暫存時間：${draft.timestamp || '無'}
         </div>
         ${draftHtml}

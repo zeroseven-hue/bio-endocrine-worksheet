@@ -20,17 +20,21 @@ let autoSaveTimer = null;
 let isUploading = false;
 let isResetting = false;
 let resultMode = null;
+let lockedClassFromUrl = "";
+let isCurrentClassLocked = false;
+let isCloudDraftSupported = false;
+let lastCloudAutoSaveAt = 0;
 
 // ==================== 1. 初始化班級座號與事件掛載 ====================
 document.addEventListener("DOMContentLoaded", () => {
   // 4.5 檢查 URL 是否帶有重置指令 (?reset=1 或 ?fresh=1) 與派卷鎖班 (?class=704)
   const urlParams = new URLSearchParams(window.location.search);
-  const lockedCls = (urlParams.get('class') || urlParams.get('lockClass') || '').trim();
+  lockedClassFromUrl = (urlParams.get('class') || urlParams.get('lockClass') || '').trim();
   if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
     clearWorksheetDraft("individual");
     clearWorksheetDraft("group");
     localStorage.removeItem('BIO_4_1_LAST_TIMESTAMP');
-    const keepUrl = lockedCls ? `${window.location.pathname}?class=${encodeURIComponent(lockedCls)}` : window.location.pathname;
+    const keepUrl = lockedClassFromUrl ? `${window.location.pathname}?class=${encodeURIComponent(lockedClassFromUrl)}` : window.location.pathname;
     window.history.replaceState({}, document.title, keepUrl);
   }
 
@@ -38,28 +42,18 @@ document.addEventListener("DOMContentLoaded", () => {
   checkBioSessionTimeout();
 
   initDropdowns();
+  shuffleWorksheetOptions(); // 🎲 選項隨機洗牌防偷瞄（還原暫存前執行，不影響已選 value）
   bindModeSwitching();
   bindStepperEvents();
   bindHumanViewerEvents();
   bindInputListeners();
+  bindCloudDraftButtons();
   initReactionChart();
   loadSavedData();
-  if (lockedCls) {
-    [document.getElementById("studentClass"), document.getElementById("groupClass")].forEach(clsSel => {
-      if (clsSel && Array.from(clsSel.options).some(o => o.value === lockedCls)) {
-        clsSel.value = lockedCls;
-        clsSel.disabled = true;
-        clsSel.style.background = "#f3e8ff";
-        clsSel.style.color = "#5b21b6";
-        clsSel.style.fontWeight = "800";
-        clsSel.style.cursor = "not-allowed";
-      }
-    });
-    const lbl = document.querySelector('label[for="studentClass"]');
-    if (lbl && !lbl.querySelector('.locked-cls-tag')) {
-      lbl.insertAdjacentHTML("beforeend", ` <span class="locked-cls-tag" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd;padding:1px 6px;border-radius:999px;font-size:0.75rem;font-weight:800;">🔒 本節鎖定 ${lockedCls}</span>`);
-    }
-  }
+  applyLockedClassFromUrl();
+
+  const initCls = document.getElementById("studentClass")?.value || lockedClassFromUrl || "701";
+  checkClassLockStatus(initCls);
   renderReactionChart();
   updateStepperCheckmarks();
   updateCenterNodeStatus();
@@ -225,6 +219,7 @@ function bindModeSwitching() {
     groupMembersSlot.classList.add("hidden");
     indivContainer.classList.remove("hidden");
     groupContainer.classList.add("hidden");
+    document.getElementById("cloudDraftBar")?.classList.remove("hidden");
     identityTitle.textContent = "個人學習單 ｜ 基本資料設定";
     showToast("已切換至【個人學習單】模式");
   });
@@ -240,6 +235,7 @@ function bindModeSwitching() {
     indivIdRow.classList.add("hidden");
     groupContainer.classList.remove("hidden");
     indivContainer.classList.add("hidden");
+    document.getElementById("cloudDraftBar")?.classList.add("hidden");
     identityTitle.textContent = "小組學習單 ｜ 彈性分組與組員設定";
     showToast("已切換至【小組學習單】模式");
   });
@@ -353,6 +349,11 @@ function goToStep(step) {
   }
 
   updateStepperCheckmarks();
+
+  // ⚡ 換關自動背景雲端暫存（至少間隔 8 秒，忘記按暫存直接滑掉頁面也能救回）
+  if (currentMode === "individual") {
+    saveCloudDraft(true);
+  }
 }
 
 /** 檢查各關卡是否已完成作答，即時打綠勾 */
@@ -455,6 +456,7 @@ function bindInputListeners() {
   const stdClsEl = document.getElementById("studentClass");
   if (stdClsEl) {
     stdClsEl.addEventListener("change", () => {
+      if (stdClsEl.value) checkClassLockStatus(stdClsEl.value);
       const savedIndiv = localStorage.getItem(STORAGE_KEY_INDIV);
       if (savedIndiv) {
         try {
@@ -756,8 +758,106 @@ function loadSavedData() {
   }
 }
 
+/** 計算 4-1 個人學習單成績與「不洩漏標準答案」之逐關診斷 */
+function computeIndividualScoreAndDiagnostics() {
+  let score = 0;
+  const breakdownList = [];
+  const stepResults = [];
+
+  // 【關卡 1：安全車距的秘密】(20分)
+  let s1 = 0;
+  if (document.getElementById("q1_receptor").value === "眼睛") { s1 += 6; breakdownList.push("Q1受器辨識正確 (+6)"); }
+  if (document.getElementById("q1_center").value === "大腦") { s1 += 7; breakdownList.push("Q1大腦中樞判斷正確 (+7)"); }
+  if (document.getElementById("q1_effector").value === "腳部肌肉") { s1 += 7; breakdownList.push("Q1動器踩煞車正確 (+7)"); }
+  score += s1;
+  stepResults.push({ step: 1, label: "關卡 1（安全車距的秘密）", ok: s1 === 20 });
+
+  // 【關卡 2：神經系統的組成】(20分)
+  let s2 = 0;
+  if (document.getElementById("q2_brain_class").value === "中樞神經系統" && document.getElementById("q2_brain_func").value === "指揮中心整合發布命令") {
+    s2 += 6; breakdownList.push("Q2腦脊髓中樞正確 (+6)");
+  }
+  if (document.getElementById("q2_nerve_class").value === "周圍神經系統" && document.getElementById("q2_nerve_func").value === "傳遞訊息往返中樞與身體各部") {
+    s2 += 6; breakdownList.push("Q2腦脊神經周圍正確 (+6)");
+  }
+  const q2Neu = Array.from(document.querySelectorAll('input[name="q2_neu"]:checked')).map(cb => cb.value);
+  const q2Traps = ["骨質晶體", "無核紅血球"];
+  const hasNeuTraps = q2Neu.some(item => q2Traps.includes(item));
+  if (q2Neu.includes("神經細胞") && q2Neu.includes("細胞體與突起") && q2Neu.includes("傳遞電訊號") && !hasNeuTraps) {
+    s2 += 8; breakdownList.push("Q2神經元特徵全對 (+8)");
+  } else if (!hasNeuTraps && q2Neu.length >= 2) {
+    s2 += 4; breakdownList.push("Q2神經元部分正確 (+4)");
+  }
+  score += s2;
+  stepResults.push({ step: 2, label: "關卡 2（中樞與周圍神經）", ok: s2 === 20 });
+
+  // 【關卡 3：意識行為傳導路徑】(20分)
+  let s3 = 0;
+  if (
+    document.getElementById("p_receptor").value === "耳內聽覺受器" &&
+    document.getElementById("p_sensory").value === "感覺神經元" &&
+    document.getElementById("p_brain").value === "大腦" &&
+    document.getElementById("p_spine").value === "脊髓" &&
+    document.getElementById("p_motor").value === "運動神經元"
+  ) {
+    s3 += 12; breakdownList.push("Q3接電話完整路徑全對 (+12)");
+  } else {
+    let hit = 0;
+    if (document.getElementById("p_receptor").value === "耳內聽覺受器") hit++;
+    if (document.getElementById("p_sensory").value === "感覺神經元") hit++;
+    if (document.getElementById("p_brain").value === "大腦") hit++;
+    if (document.getElementById("p_spine").value === "脊髓") hit++;
+    if (document.getElementById("p_motor").value === "運動神經元") hit++;
+    if (hit >= 3) { s3 += hit * 2; breakdownList.push(`Q3接電話路徑部分正確 (+${hit*2})`); }
+  }
+  if (document.getElementById("q3_not_answer").value === "訊號止於大腦無下傳手部與脊髓") {
+    s3 += 8; breakdownList.push("Q3不接電話路徑分析精準 (+8)");
+  }
+  score += s3;
+  stepResults.push({ step: 3, label: "關卡 3（意識與反射路徑）", ok: s3 === 20 });
+
+  // 【關卡 4：反應時間的測定】(20分)
+  let s4 = 0;
+  if (document.getElementById("q4_reaction_def").value === "刺激經神經傳遞至動器表現反應時間") {
+    s4 += 5; breakdownList.push("Q4反應時間定義正確 (+5)");
+  }
+  if (document.getElementById("q4_diff_variation").value === "接尺反應" && document.getElementById("q4_time_compare").value === "大於") {
+    s4 += 7; breakdownList.push("Q4接尺波動大且時間大於反射 (+7)");
+  }
+  const q4Rs = Array.from(document.querySelectorAll('input[name="q4_rs"]:checked')).map(cb => cb.value);
+  if (q4Rs.includes("接尺屬意識大腦具學習經驗記憶") && q4Rs.includes("瞳孔反射中樞為腦幹不具意志學習") && q4Rs.includes("反射路徑極短穩定爭取生機") && !q4Rs.includes("接尺神經傳導速度慢百倍")) {
+    s4 += 8; breakdownList.push("Q4圖表學習推理全對 (+8)");
+  } else if (!q4Rs.includes("接尺神經傳導速度慢百倍") && q4Rs.length >= 2) {
+    s4 += 4; breakdownList.push("Q4圖表推理部分正確 (+4)");
+  }
+  score += s4;
+  stepResults.push({ step: 4, label: "關卡 4（反應時間測定）", ok: s4 === 20 });
+
+  // 【關卡 5：交通安全跨領域素養】(20分)
+  let s5 = 0;
+  if (document.getElementById("q5_bio_factor").value === "預留神經傳導與反應時間距離" && document.getElementById("q5_phy_factor").value === "高速動能與煞車滑行距離") {
+    s5 += 8; breakdownList.push("Q5車距物理與生物雙因素全對 (+8)");
+  }
+  if (document.getElementById("q5_distracted_result").value === "反應距離大幅拉長延誤煞車釀嚴重追撞") {
+    s5 += 6; breakdownList.push("Q5分心反應距離倍增判斷正確 (+6)");
+  }
+  const pedestrianEssay = document.getElementById("q5_pedestrian_essay").value.trim();
+  const pedestrianKeywords = ["受器", "專注", "眼睛", "耳朵", "大腦", "判斷", "手機", "意識", "轉頭", "觀察", "安全", "反應時間"];
+  const hasKeywords = pedestrianKeywords.some(kw => pedestrianEssay.includes(kw));
+  if (pedestrianEssay.length >= 25 && hasKeywords) {
+    s5 += 6; breakdownList.push("Q5行人防禦神經機制簡答深刻 (+6)");
+  } else if (pedestrianEssay.length >= 10) {
+    s5 += 4; breakdownList.push("Q5行人簡答基本填寫 (+4)");
+  }
+  score += s5;
+  stepResults.push({ step: 5, label: "關卡 5（交通安全素養）", ok: s5 === 20 });
+
+  score = Math.min(100, score);
+  return { score, breakdownList, stepResults, pedestrianEssay };
+}
+
 // ==================== 6. 客觀評分引擎與作答提交驗證 ====================
-function handleSubmitIndividual() {
+async function handleSubmitIndividual() {
   if (isUploading) return;
   const cls = document.getElementById("studentClass").value;
   const seat = document.getElementById("studentSeat").value;
@@ -771,12 +871,35 @@ function handleSubmitIndividual() {
 
   const validChineseRegex = /^[\u4e00-\u9fa5]{2,5}$/;
   if (!validChineseRegex.test(name)) {
-    alert("⚠️ 請填寫中文真實【姓名】（2~5 字，嚴禁暱稱，填寫不實或錯誤將扣總成績）！");
+    alert("⚠️ 請填寫中文真實【姓名】（2~5 字，填寫錯誤將酌扣成績）！");
     document.getElementById("studentName").focus();
     return;
   }
 
-  // 🛡️ 彈出身分再次確認 Modal
+  // 🔒 即時檢查老師是否已開啟【下課暫停收卷】
+  await checkClassLockStatus(cls);
+  if (isCurrentClassLocked) {
+    alert(`🔒 老師目前暫停【${cls} 班】收卷（防下課偷抄鎖定中），請待上課老師開放後再提交！`);
+    return;
+  }
+
+  // 未完成關卡防呆提醒（引導改按「💾 暫存進度到雲端」，避免提早鎖定首交分數）
+  updateStepperCheckmarks();
+  const uncompleted = [];
+  for (let s = 1; s <= 5; s++) {
+    const btn = document.querySelector(`.step-btn[data-step="${s}"]`);
+    if (btn && !btn.classList.contains("completed")) {
+      uncompleted.push(`關卡 ${s}`);
+    }
+  }
+  if (uncompleted.length > 0) {
+    const confirmEarly = confirm(
+      `⚠️ 系統偵測您還有以下關卡尚未完成：\n【 ${uncompleted.join("、 ")} 】\n\n💡 若本節課還沒教完，請按「取消」並改點上方的【💾 暫存進度到雲端】，下節課換平板也能接續寫！\n⚠️ 若確定現在就要提前「正式交卷」（首次成績將立即鎖定），請按「確定」。`
+    );
+    if (!confirmEarly) return;
+  }
+
+  // 🛡️ 彈出身分再次確認 Modal（絕不提前洩漏分數）
   const modal = document.getElementById("identityConfirmModal");
   if (modal) {
     document.getElementById("confirmClassDisplay").textContent = cls + " 班";
@@ -802,103 +925,26 @@ function handleSubmitIndividual() {
 
 function executeFinalSubmitIndividual(cls, seat, name) {
   if (isUploading) return;
-  // 檢查是否重複提交
+  // 雙軌防刷分提醒
   const existingSubmission = localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV);
   if (existingSubmission) {
-    const confirmOverwrite = confirm("⚠️ 系統偵測到您先前已提交過成績！\n\n重新繳交只會在分數更高時更新採計紀錄。確定要補交嗎？");
-    if (!confirmOverwrite) return;
+    try {
+      const prev = JSON.parse(existingSubmission);
+      const prevFirst = prev.firstScore !== undefined ? prev.firstScore : prev.score;
+      const confirmOverwrite = confirm(
+        `📝【訂正送出提醒】\n\n您已完成過首次正式交卷（首次鎖定成績：${prevFirst !== undefined ? prevFirst + ' 分' : '已鎖定'}）。\n\n✅ 系統鼓勵您訂正學習，但「首次正式成績」會永久保留不覆蓋；本次送出將另記為「訂正後成績」與重交次數供老師檢視。\n\n確定要送出本次訂正嗎？`
+      );
+      if (!confirmOverwrite) return;
+    } catch (e) {}
   }
 
-  // 自動計分計算 (滿分 100 分)
-  let score = 0;
-  const breakdownList = [];
+  const { score, breakdownList, stepResults, pedestrianEssay } = computeIndividualScoreAndDiagnostics();
 
-  // 【關卡 1：安全車距的秘密】(20分)
-  if (document.getElementById("q1_receptor").value === "眼睛") {
-    score += 6; breakdownList.push("Q1受器辨識正確 (+6)");
-  }
-  if (document.getElementById("q1_center").value === "大腦") {
-    score += 7; breakdownList.push("Q1大腦中樞判斷正確 (+7)");
-  }
-  if (document.getElementById("q1_effector").value === "腳部肌肉") {
-    score += 7; breakdownList.push("Q1動器踩煞車正確 (+7)");
-  }
-
-  // 【關卡 2：神經系統的組成】(20分)
-  if (document.getElementById("q2_brain_class").value === "中樞神經系統" && document.getElementById("q2_brain_func").value === "指揮中心整合發布命令") {
-    score += 6; breakdownList.push("Q2腦脊髓中樞正確 (+6)");
-  }
-  if (document.getElementById("q2_nerve_class").value === "周圍神經系統" && document.getElementById("q2_nerve_func").value === "傳遞訊息往返中樞與身體各部") {
-    score += 6; breakdownList.push("Q2腦脊神經周圍正確 (+6)");
-  }
-  const q2Neu = Array.from(document.querySelectorAll('input[name="q2_neu"]:checked')).map(cb => cb.value);
-  const q2Traps = ["骨質晶體", "無核紅血球"];
-  const hasNeuTraps = q2Neu.some(item => q2Traps.includes(item));
-  if (q2Neu.includes("神經細胞") && q2Neu.includes("細胞體與突起") && q2Neu.includes("傳遞電訊號") && !hasNeuTraps) {
-    score += 8; breakdownList.push("Q2神經元特徵全對 (+8)");
-  } else if (!hasNeuTraps && q2Neu.length >= 2) {
-    score += 4; breakdownList.push("Q2神經元部分正確 (+4)");
-  }
-
-  // 【關卡 3：意識行為傳導路徑】(20分)
-  if (
-    document.getElementById("p_receptor").value === "耳內聽覺受器" &&
-    document.getElementById("p_sensory").value === "感覺神經元" &&
-    document.getElementById("p_brain").value === "大腦" &&
-    document.getElementById("p_spine").value === "脊髓" &&
-    document.getElementById("p_motor").value === "運動神經元"
-  ) {
-    score += 12; breakdownList.push("Q3接電話完整路徑全對 (+12)");
-  } else {
-    // 部分正確給分
-    let hit = 0;
-    if (document.getElementById("p_receptor").value === "耳內聽覺受器") hit++;
-    if (document.getElementById("p_sensory").value === "感覺神經元") hit++;
-    if (document.getElementById("p_brain").value === "大腦") hit++;
-    if (document.getElementById("p_spine").value === "脊髓") hit++;
-    if (document.getElementById("p_motor").value === "運動神經元") hit++;
-    if (hit >= 3) { score += hit * 2; breakdownList.push(`Q3接電話路徑部分正確 (+${hit*2})`); }
-  }
-  if (document.getElementById("q3_not_answer").value === "訊號止於大腦無下傳手部與脊髓") {
-    score += 8; breakdownList.push("Q3不接電話路徑分析精準 (+8)");
-  }
-
-  // 【關卡 4：反應時間的測定】(20分)
-  if (document.getElementById("q4_reaction_def").value === "刺激經神經傳遞至動器表現反應時間") {
-    score += 5; breakdownList.push("Q4反應時間定義正確 (+5)");
-  }
-  if (document.getElementById("q4_diff_variation").value === "接尺反應" && document.getElementById("q4_time_compare").value === "大於") {
-    score += 7; breakdownList.push("Q4接尺波動大且時間大於反射 (+7)");
-  }
-  const q4Rs = Array.from(document.querySelectorAll('input[name="q4_rs"]:checked')).map(cb => cb.value);
-  if (q4Rs.includes("接尺屬意識大腦具學習經驗記憶") && q4Rs.includes("瞳孔反射中樞為腦幹不具意志學習") && q4Rs.includes("反射路徑極短穩定爭取生機") && !q4Rs.includes("接尺神經傳導速度慢百倍")) {
-    score += 8; breakdownList.push("Q4圖表學習推理全對 (+8)");
-  } else if (!q4Rs.includes("接尺神經傳導速度慢百倍") && q4Rs.length >= 2) {
-    score += 4; breakdownList.push("Q4圖表推理部分正確 (+4)");
-  }
-
-  // 【關卡 5：交通安全跨領域素養】(20分)
-  if (document.getElementById("q5_bio_factor").value === "預留神經傳導與反應時間距離" && document.getElementById("q5_phy_factor").value === "高速動能與煞車滑行距離") {
-    score += 8; breakdownList.push("Q5車距物理與生物雙因素全對 (+8)");
-  }
-  if (document.getElementById("q5_distracted_result").value === "反應距離大幅拉長延誤煞車釀嚴重追撞") {
-    score += 6; breakdownList.push("Q5分心反應距離倍增判斷正確 (+6)");
-  }
-  const pedestrianEssay = document.getElementById("q5_pedestrian_essay").value.trim();
-  const pedestrianKeywords = ["受器", "專注", "眼睛", "耳朵", "大腦", "判斷", "手機", "意識", "轉頭", "觀察", "安全", "反應時間"];
-  const hasKeywords = pedestrianKeywords.some(kw => pedestrianEssay.includes(kw));
-  if (pedestrianEssay.length >= 25 && hasKeywords) {
-    score += 6; breakdownList.push("Q5行人防禦神經機制簡答深刻 (+6)");
-  } else if (pedestrianEssay.length >= 10) {
-    score += 4; breakdownList.push("Q5行人簡答基本填寫 (+4)");
-  }
-
-  score = Math.min(100, score);
-
-  // 打包 Payload 送出
+  // 打包 Payload 送出（啟用雙軌首交鎖分 dualTrack: true）
   const payload = {
     sheetId: "4-1",
     mode: "individual",
+    dualTrack: true,
     class: cls,
     studentClass: cls,
     seatOrGroup: seat,
@@ -912,7 +958,7 @@ function executeFinalSubmitIndividual(cls, seat, name) {
     timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
   };
 
-  sendToGAS(payload, score);
+  sendToGAS(payload, score, stepResults);
 }
 
 /** 小組模式提交與防呆驗證 */
@@ -954,8 +1000,8 @@ function handleSubmitGroup() {
   sendToGAS(payload, null);
 }
 
-// ==================== 7. 後端 GAS 傳送 ====================
-async function sendToGAS(payload, score) {
+// ==================== 7. 後端 GAS 傳送（支援雙軌首交鎖分、下課鎖定與不露正解診斷） ====================
+async function sendToGAS(payload, score, stepResults) {
   if (isUploading) return;
   isUploading = true;
   resultMode = payload.mode;
@@ -974,7 +1020,28 @@ async function sendToGAS(payload, score) {
   if (submitLabel) submitLabel.textContent = uploading;
   document.getElementById("scoreVal").textContent = score ?? "—";
   status.textContent = uploading;
-  details.textContent = `${isIndividual ? "個人學習單" : "小組學習單"} ｜ ${identity}`;
+
+  // 🙈 防抄襲診斷：只提示哪幾關有錯、絕不印出標準答案文字
+  let diagHtml = "";
+  if (isIndividual && Array.isArray(stepResults) && stepResults.length > 0) {
+    const wrongSteps = stepResults.filter(r => !r.ok);
+    if (wrongSteps.length === 0) {
+      diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！全部 5 個關卡皆已達標！</div>`;
+    } else {
+      diagHtml = `
+        <div style="margin-top:8px; padding:8px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; color:#92400e; font-size:0.88rem; line-height:1.55;">
+          <strong>🔎 自主訂正方向提示（不直接顯示答案，請回頭再思考）：</strong><br>
+          ${wrongSteps.map(w => `• ${w.label} 尚有錯誤或漏勾`).join("<br>")}
+        </div>
+      `;
+    }
+  }
+
+  details.innerHTML = `
+    <div><strong>作答模式：</strong>${isIndividual ? "個人學習單" : "小組學習單"} ｜ ${identity}</div>
+    ${diagHtml}
+    <div id="gasReceiptLine" style="margin-top:8px; color:#7c3aed;">正在建立加密通道送出作答數據...</div>
+  `;
   document.getElementById("resultModal").classList.remove("hidden");
   const inlineShortcut = document.getElementById(isIndividual ? "btnNextStudentInline" : "btnNextGroupInline");
   if (inlineShortcut) inlineShortcut.classList.remove("hidden");
@@ -1014,7 +1081,10 @@ async function sendToGAS(payload, score) {
       }
       document.getElementById("scoreVal").textContent = result.complete ? result.recordedScore : "—";
       status.textContent = result.complete ? "✅ 小組報告已收齊，分數已更新。" : "✅ 這次答案已合併，等待其餘任務。";
-      if (result.breakdown.length) details.append(" ｜ " + result.breakdown.join("、"));
+      const line = document.getElementById("gasReceiptLine");
+      if (line && result.breakdown && result.breakdown.length) {
+        line.innerHTML = `<div style="color:#059669; font-weight:700;">${result.breakdown.join("、")}</div>`;
+      }
       localStorage.setItem(STORAGE_KEY_SUBMIT_GROUP, JSON.stringify({ timestamp: payload.timestamp, score: result.recordedScore, target: identity }));
       return;
     }
@@ -1026,21 +1096,49 @@ async function sendToGAS(payload, score) {
     });
     if (!response.ok) throw new Error("上傳連線失敗");
     const result = await response.json();
+    const line = document.getElementById("gasReceiptLine");
+
+    if (result.status === "locked") {
+      isCurrentClassLocked = true;
+      updateClassLockBanner(payload.class);
+      document.getElementById("scoreVal").textContent = "🔒";
+      status.textContent = "🔒 目前非開放交卷時段，未計入送出！";
+      if (line) {
+        line.innerHTML = `<div style="padding:8px; background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; color:#991b1b; font-weight:800;">${result.message || "老師目前已暫停收卷，請待上課開放後再送出！"}</div>`;
+      }
+      return;
+    }
+
     if (result.status !== "success") {
       status.textContent = result.message || "未能儲存，請向老師確認。";
       return;
     }
-    const recordedScore = result.recordedScore ?? score;
-    const key = STORAGE_KEY_SUBMIT_INDIV;
-    localStorage.setItem(key, JSON.stringify({
+
+    const lockedFirst = typeof result.firstScore === "number" ? result.firstScore : (result.recordedScore ?? score);
+    localStorage.setItem(STORAGE_KEY_SUBMIT_INDIV, JSON.stringify({
       timestamp: payload.timestamp,
-      score: recordedScore,
+      score: score,
+      firstScore: lockedFirst,
+      submitCount: result.submitCount || 1,
       target: `${payload.class}班 ${payload.seatOrGroup}`
     }));
-    status.textContent = "✅ 已收到本次作答。個人採計最高分：" + recordedScore + " 分。";
-    const breakdown = document.createElement("p");
-    breakdown.textContent = payload.scoreBreakdown.join("、");
-    details.appendChild(breakdown);
+
+    if (result.isRevision) {
+      status.textContent = `📝 訂正已登錄！（首次成績鎖定 ${result.firstScore} 分）`;
+      if (line) {
+        line.innerHTML = `
+          <div style="padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-weight:700; line-height:1.5;">
+            🔒 <strong>首次正式成績（已鎖定不覆蓋）：</strong>${result.firstScore} 分<br>
+            ✏️ <strong>本次訂正成績（第 ${result.submitCount} 次）：</strong>${result.latestScore} 分（已同步給老師檢視）
+          </div>
+        `;
+      }
+    } else {
+      status.textContent = `🎉 首次正式交卷成功！成績（${lockedFirst} 分）已登錄鎖定`;
+      if (line) {
+        line.innerHTML = `<div style="color:#059669; font-weight:700;"><strong>雲端回執：</strong>${result.message || "成績上傳成功"} (${new Date().toLocaleTimeString()})</div>`;
+      }
+    }
   } catch {
     status.textContent = "⚠️ 無法確認上傳結果。請保留此畫面，向老師核對分數後再決定是否重送。";
   } finally {
@@ -1273,5 +1371,243 @@ function startFreshBioQuiz(mode, skipConfirm = false) {
   autoSaveTimer = null;
   clearWorksheetDraft(mode);
   localStorage.setItem("BIO_ACTIVE_MODE_4_1", mode);
-  location.reload();
+  if (lockedClassFromUrl) {
+    window.location.href = `${window.location.pathname}?class=${encodeURIComponent(lockedClassFromUrl)}`;
+  } else {
+    location.reload();
+  }
+}
+
+// ==================== 11. 派卷鎖班、選項隨機洗牌、跨節雲端暫存/載入、下課鎖定檢查 ====================
+
+function applyLockedClassFromUrl() {
+  if (!lockedClassFromUrl) return;
+  [document.getElementById("studentClass"), document.getElementById("groupClass")].forEach(clsSel => {
+    if (clsSel && Array.from(clsSel.options).some(o => o.value === lockedClassFromUrl)) {
+      clsSel.value = lockedClassFromUrl;
+      clsSel.disabled = true;
+      clsSel.style.background = "#f3e8ff";
+      clsSel.style.color = "#5b21b6";
+      clsSel.style.fontWeight = "800";
+      clsSel.style.cursor = "not-allowed";
+    }
+  });
+  const badge = document.getElementById("lockedClassBadge");
+  if (badge) {
+    badge.textContent = `🔒 本節鎖定 ${lockedClassFromUrl}`;
+    badge.classList.remove("hidden");
+  }
+}
+
+/** 🎲 選項隨機洗牌（防止偷瞄隔壁螢幕位置照抄，在載入暫存前執行故不影響還原） */
+function shuffleWorksheetOptions() {
+  const shuffleChildren = (parent, filterFn) => {
+    if (!parent) return;
+    const items = Array.from(parent.children).filter(filterFn);
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    items.forEach(el => parent.appendChild(el));
+  };
+
+  document.querySelectorAll("#individualModeContainer .checkbox-grid, #individualModeContainer .radio-group").forEach(group => {
+    shuffleChildren(group, el => el.tagName === "LABEL");
+  });
+
+  const skipIds = new Set(["studentClass", "studentSeat", "groupClass", "groupNum", "groupSize"]);
+  document.querySelectorAll("#individualModeContainer select").forEach(sel => {
+    if (skipIds.has(sel.id)) return;
+    const opts = Array.from(sel.options);
+    if (opts.length <= 2) return;
+    const first = opts[0];
+    const rest = opts.slice(1);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    sel.innerHTML = "";
+    sel.appendChild(first);
+    rest.forEach(o => sel.appendChild(o));
+  });
+}
+
+/** 🔒 查詢當前班級是否處於「下課暫停收卷」鎖定狀態（同時偵測新版 Code.gs） */
+async function checkClassLockStatus(cls) {
+  if (!cls || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  try {
+    const res = await fetch(`${GAS_URL}?action=getClassLock&sheetId=4-1&studentClass=${encodeURIComponent(cls)}`);
+    const data = await res.json();
+    if (data && data.status === "success" && typeof data.isLocked === "boolean") {
+      isCloudDraftSupported = true;
+      isCurrentClassLocked = data.isLocked;
+      updateClassLockBanner(cls);
+    } else {
+      isCloudDraftSupported = false;
+    }
+  } catch (e) {}
+}
+
+function updateClassLockBanner(cls) {
+  const banner = document.getElementById("classLockBanner");
+  if (!banner) return;
+  if (isCurrentClassLocked) {
+    banner.textContent = `🔒 老師目前暫停【${cls || "本班"} 班】收卷（下課防偷抄鎖定中），請待上課老師開放後再暫存或正式交卷！`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
+function bindCloudDraftButtons() {
+  const btnSave = document.getElementById("btnSaveCloudDraft");
+  const btnLoad = document.getElementById("btnLoadCloudDraft");
+  if (btnSave) btnSave.addEventListener("click", () => saveCloudDraft(false));
+  if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft());
+}
+
+async function saveCloudDraft(isSilent) {
+  const cls = document.getElementById("studentClass")?.value || "";
+  const seat = document.getElementById("studentSeat")?.value || "";
+  const name = document.getElementById("studentName")?.value.trim() || "";
+  const validName = /^[\u4e00-\u9fa5]{2,5}$/.test(name);
+
+  if (!cls || !seat || !validName) {
+    if (!isSilent) {
+      alert("⚠️ 請先填好上方的【班級、座號與中文真實姓名】，才能暫存到雲端喔！");
+      document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    }
+    return;
+  }
+
+  if (isSilent && Date.now() - lastCloudAutoSaveAt < 8000) return;
+
+  if (!isCloudDraftSupported) {
+    await checkClassLockStatus(cls);
+    if (!isCloudDraftSupported) {
+      saveIndividualDraft();
+      if (!isSilent) alert("💾 已先安全暫存於本機平板！");
+      return;
+    }
+  }
+
+  lastCloudAutoSaveAt = Date.now();
+  const draftPayload = saveIndividualDraft();
+  updateStepperCheckmarks();
+
+  let completedCount = 0;
+  for (let s = 1; s <= 5; s++) {
+    const btn = document.querySelector(`.step-btn[data-step="${s}"]`);
+    if (btn && btn.classList.contains("completed")) completedCount++;
+  }
+  const { score } = computeIndividualScoreAndDiagnostics();
+  const statusEl = document.getElementById("cloudDraftStatus");
+  const btnSave = document.getElementById("btnSaveCloudDraft");
+
+  if (!isSilent && btnSave) btnSave.disabled = true;
+  if (statusEl) statusEl.textContent = "⏳ 正在同步進度至雲端...";
+
+  try {
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "saveDraft",
+        sheetId: "4-1",
+        studentClass: cls,
+        studentSeat: seat,
+        studentName: name,
+        progressCount: completedCount,
+        previewScore: score,
+        draftData: draftPayload,
+        timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+      })
+    });
+    const data = await res.json();
+    if (data && data.status === "locked") {
+      isCurrentClassLocked = true;
+      updateClassLockBanner(cls);
+      if (statusEl) statusEl.textContent = "🔒 老師目前暫停收卷，暫存未寫入雲端";
+      if (!isSilent) alert(data.message || "老師目前已暫停收卷！");
+    } else {
+      const t = new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (statusEl) statusEl.textContent = `☁️ 已雲端備份（完成 ${completedCount}/5 關 · ${t}）`;
+      if (!isSilent) showToast(`☁️ 進度已安全存到雲端（完成 ${completedCount}/5 關），下節課換平板也能載入！`);
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "💾 雲端暫時離線，已安全留存於本機暫存";
+    if (!isSilent) showToast("⚠️ 網路不穩，目前先為您保存在這台平板本機中");
+  } finally {
+    if (!isSilent && btnSave) btnSave.disabled = false;
+  }
+}
+
+async function loadCloudDraft() {
+  const cls = document.getElementById("studentClass")?.value || "";
+  const seat = document.getElementById("studentSeat")?.value || "";
+  const name = document.getElementById("studentName")?.value.trim() || "";
+  const validName = /^[\u4e00-\u9fa5]{2,5}$/.test(name);
+
+  if (!cls || !seat || !validName) {
+    alert("⚠️ 請先選好您的【班級、座號】並輸入【真實姓名】，系統才能從雲端找回您上節課的進度！");
+    document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+
+  const btnLoad = document.getElementById("btnLoadCloudDraft");
+  const statusEl = document.getElementById("cloudDraftStatus");
+  if (btnLoad) btnLoad.disabled = true;
+  if (statusEl) statusEl.textContent = "🔎 正在向雲端查詢您的上節課進度...";
+
+  try {
+    const url = `${GAS_URL}?action=getDraft&sheetId=4-1&studentClass=${encodeURIComponent(cls)}&studentSeat=${encodeURIComponent(seat)}&studentName=${encodeURIComponent(name)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (data && typeof data.isLocked === "boolean") {
+      isCurrentClassLocked = data.isLocked;
+      updateClassLockBanner(cls);
+    }
+
+    let restoredObj = null;
+    let noticeMsg = "";
+
+    if (data && data.hasDraft && data.draft && data.draft.draftData) {
+      restoredObj = data.draft.draftData;
+      noticeMsg = `✅ 已找回上節課雲端暫存進度（已完成 ${data.draft.progressCount || 0}/5 關）！請繼續作答。`;
+    } else if (data && data.alreadySubmitted && data.submitted && data.submitted.answers) {
+      restoredObj = data.submitted.answers;
+      noticeMsg = `📝 已載入您先前交卷的作答內容（首次鎖定成績：${data.submitted.firstScore} 分，可於本畫面檢視或訂正）。`;
+      localStorage.setItem(STORAGE_KEY_SUBMIT_INDIV, JSON.stringify({
+        timestamp: data.submitted.timestamp,
+        score: data.submitted.latestScore,
+        firstScore: data.submitted.firstScore,
+        submitCount: data.submitted.submitCount,
+        target: `${cls}班 ${seat}`
+      }));
+      document.getElementById("btnNextStudentInline")?.classList.remove("hidden");
+    }
+
+    if (restoredObj) {
+      restoredObj.class = cls;
+      restoredObj.seat = seat;
+      restoredObj.name = name;
+      localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(restoredObj));
+      localStorage.setItem('BIO_4_1_LAST_TIMESTAMP', Date.now().toString());
+      loadSavedData();
+      applyLockedClassFromUrl();
+      updateStepperCheckmarks();
+      if (statusEl) statusEl.textContent = noticeMsg;
+      showToast(noticeMsg);
+    } else {
+      const noMsg = `ℹ️ 雲端目前查無【${cls} 班 ${seat} 號 ${name}】的上節課暫存，請直接從第 1 關開始作答！`;
+      if (statusEl) statusEl.textContent = noMsg;
+      alert(noMsg);
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
+    alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
+  } finally {
+    if (btnLoad) btnLoad.disabled = false;
+  }
 }

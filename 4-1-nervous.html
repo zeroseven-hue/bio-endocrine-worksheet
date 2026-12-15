@@ -71,14 +71,19 @@
         </div>
       </div>
 
+      <!-- 🔒 教師下課鎖定收卷警示橫幅 -->
+      <div id="classLockBanner" class="hidden" style="background: #fef2f2; border: 2px solid #f87171; border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; color: #991b1b; font-weight: 800; font-size: 0.95rem; line-height: 1.5;">
+        🔒 老師目前暫停收卷（下課防偷抄鎖定中），請待上課老師開放後再暫存或正式交卷！
+      </div>
+
       <!-- 個人模式身分欄位 -->
       <div class="id-row" id="individualIdRow">
         <div class="form-group flex-1">
-          <label for="studentClass"><span class="req">*</span> 班級</label>
+          <label for="studentClass"><span class="req">*</span> 班級 <span id="lockedClassBadge" class="hidden" style="background:#f3e8ff; color:#6d28d9; border:1px solid #c4b5fd; padding:1px 7px; border-radius:999px; font-size:0.75rem; font-weight:800; margin-left:4px;">🔒 已鎖班</span></label>
           <div class="select-wrapper">
             <select id="studentClass" class="cyber-select">
               <option value="" disabled selected>請選擇班級</option>
-              <!-- 701 - 710 -->
+              <!-- 701 - 710, 7甲, 7乙, 7丙 -->
             </select>
           </div>
         </div>
@@ -99,6 +104,22 @@
             <input type="text" id="studentName" class="cyber-input" placeholder="請填寫真實姓名（如：陳小美）" maxlength="5" autocomplete="off">
             <span class="input-feedback" id="nameFeedback"></span>
           </div>
+        </div>
+      </div>
+
+      <!-- ☁️ 跨節課雲端暫存與跨平板續寫工具列 (個人學習單專屬) -->
+      <div id="cloudDraftBar" style="margin-top: 12px; padding: 10px 14px; background: #f5f3ff; border: 1.5px solid #ddd6fe; border-radius: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+        <div style="font-size: 0.86rem; color: #5b21b6; font-weight: 700; line-height: 1.45;">
+          ☁️ <strong>分節課進度雲端同步：</strong>換台平板填好姓名即可載入上節進度；換關也會自動備份至雲端！
+          <div id="cloudDraftStatus" style="font-size: 0.8rem; color: #64748b; margin-top: 2px;">尚未同步雲端暫存</div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" id="btnLoadCloudDraft" class="cyber-btn secondary-btn" style="padding: 7px 14px; min-height: 38px; font-size: 0.86rem; background: #ffffff; color: #5b21b6; border-color: #a78bfa; font-weight: 800;">
+            ☁️ 載入上節課進度
+          </button>
+          <button type="button" id="btnSaveCloudDraft" class="cyber-btn primary-btn" style="padding: 7px 14px; min-height: 38px; font-size: 0.86rem; background: linear-gradient(135deg, #0ea5e9, #0284c7); border: none; font-weight: 800;">
+            💾 暫存進度到雲端
+          </button>
         </div>
       </div>
 
@@ -1283,7 +1304,7 @@
   <div class="cyber-toast" id="cyberToast"></div>
 
   <!-- 引入主腳本 (附帶版本號強制作廢舊快取) -->
-<script src="nervous.js?v=6.0"></script>
+<script src="nervous.js?v=6.2"></script>
 
 <!-- 🛡️ 交卷前【身分再次核對】防呆確認 Modal -->
   <div id="identityConfirmModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.85); backdrop-filter:blur(8px); z-index:99999; justify-content:center; align-items:center;">
