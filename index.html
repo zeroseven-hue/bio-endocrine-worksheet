@@ -152,6 +152,23 @@
           <option value="5-1-reproduction.html" data-title="【單元 5-1】生物的生殖 數位互動學習單" disabled>【單元 5-1】生物的生殖 數位互動學習單 (即將上線)</option>
         </select>
 
+        <select id="selectDispatchClass" class="form-control" style="flex: 0 1 210px; font-weight: 800; color: #5b21b6; border-color: #c4b5fd; background: #faf5ff;" title="派卷時可鎖定指定班級，學生掃碼後班級欄位將自動鎖死防誤選">
+          <option value="">🔓 不鎖定班級（學生自選）</option>
+          <option value="701">🔒 鎖定派卷：701 班</option>
+          <option value="702">🔒 鎖定派卷：702 班</option>
+          <option value="703">🔒 鎖定派卷：703 班</option>
+          <option value="704">🔒 鎖定派卷：704 班</option>
+          <option value="705">🔒 鎖定派卷：705 班</option>
+          <option value="706">🔒 鎖定派卷：706 班</option>
+          <option value="707">🔒 鎖定派卷：707 班</option>
+          <option value="708">🔒 鎖定派卷：708 班</option>
+          <option value="709">🔒 鎖定派卷：709 班</option>
+          <option value="710">🔒 鎖定派卷：710 班</option>
+          <option value="7甲">🔒 鎖定派卷：7甲 班</option>
+          <option value="7乙">🔒 鎖定派卷：7乙 班</option>
+          <option value="7丙">🔒 鎖定派卷：7丙 班</option>
+        </select>
+
         <button type="button" class="btn-dispatch" onclick="handleGenerateDispatchQR()">
           📱 投影大螢幕 QR Code
         </button>
@@ -201,7 +218,7 @@
           </div>
         </div>
         <div class="sheet-card-footer">
-          <button type="button" class="btn-card-qr" onclick="showQrModal(getAbsoluteSheetUrl('3-2-circulation.html'), '【單元 3-2】人體的循環 ✕ 工作細胞 數位互動學習單')">
+          <button type="button" class="btn-card-qr" onclick="openCardQrWithClassLock('3-2-circulation.html', '【單元 3-2】人體的循環 ✕ 工作細胞 數位互動學習單')">
             📱 派卷 QR Code
           </button>
           <a href="3-2-circulation.html?reset=1" class="btn-card-action">進入作答 ➔</a>
@@ -222,7 +239,7 @@
           </div>
         </div>
         <div class="sheet-card-footer">
-          <button type="button" class="btn-card-qr" onclick="showQrModal(getAbsoluteSheetUrl('3-3-defense-ep1.html'), '【單元 3-3 (第01話)】人體的防禦作用 ✕《工作細胞》肺炎鏈球菌')">
+          <button type="button" class="btn-card-qr" onclick="openCardQrWithClassLock('3-3-defense-ep1.html', '【單元 3-3 (第01話)】人體的防禦作用 ✕《工作細胞》肺炎鏈球菌')">
             📱 派卷 QR Code
           </button>
           <a href="3-3-defense-ep1.html?reset=1" class="btn-card-action">進入作答 ➔</a>
@@ -243,7 +260,7 @@
           </div>
         </div>
         <div class="sheet-card-footer">
-          <button type="button" class="btn-card-qr" onclick="showQrModal(getAbsoluteSheetUrl('3-3-defense.html'), '【單元 3-3 (第03話)】人體的防禦作用 ✕《工作細胞》流行性感冒')">
+          <button type="button" class="btn-card-qr" onclick="openCardQrWithClassLock('3-3-defense.html', '【單元 3-3 (第03話)】人體的防禦作用 ✕《工作細胞》流行性感冒')">
             📱 派卷 QR Code
           </button>
           <a href="3-3-defense.html?reset=1" class="btn-card-action">進入作答 ➔</a>
@@ -271,7 +288,7 @@
           </div>
         </div>
         <div class="sheet-card-footer">
-          <button type="button" class="btn-card-qr" onclick="showQrModal(getAbsoluteSheetUrl('4-1-nervous.html'), '【單元 4-1】神經系統 ✕ 交通安全 數位互動學習單')">
+          <button type="button" class="btn-card-qr" onclick="openCardQrWithClassLock('4-1-nervous.html', '【單元 4-1】神經系統 ✕ 交通安全 數位互動學習單')">
             📱 投螢幕 QR
           </button>
           <a href="4-1-nervous.html" class="btn-card-action">進入作答 ➔</a>
@@ -292,7 +309,7 @@
           </div>
         </div>
         <div class="sheet-card-footer">
-          <button type="button" class="btn-card-qr" onclick="showQrModal(getAbsoluteSheetUrl('4-2-endocrine.html'), '【單元 4-2】內分泌系統 數位互動學習單')">
+          <button type="button" class="btn-card-qr" onclick="openCardQrWithClassLock('4-2-endocrine.html', '【單元 4-2】內分泌系統 數位互動學習單')">
             📱 派卷 QR Code
           </button>
           <a href="4-2-endocrine.html" class="btn-card-action">進入作答 ➔</a>
@@ -355,16 +372,35 @@
     let currentDispatchTargetUrl = "";
     let currentDispatchTitle = "";
 
+    function buildLockedSheetUrl(sheetFile, lockedClass) {
+      const base = getAbsoluteSheetUrl(sheetFile);
+      if (!lockedClass) return base;
+      const sep = base.includes('?') ? '&' : '?';
+      return `${base}${sep}class=${encodeURIComponent(lockedClass)}`;
+    }
+
+    function openCardQrWithClassLock(sheetFile, baseTitle) {
+      const clsSelect = document.getElementById('selectDispatchClass');
+      const lockedCls = clsSelect ? clsSelect.value : "";
+      const url = buildLockedSheetUrl(sheetFile, lockedCls);
+      const title = lockedCls ? `${baseTitle}【🔒 鎖定 ${lockedCls} 班】` : baseTitle;
+      showQrModal(url, title);
+    }
+
     function updateDispatchInfo() {
       const select = document.getElementById('selectDispatchSheet');
+      const clsSelect = document.getElementById('selectDispatchClass');
       const selectedOption = select.options[select.selectedIndex];
       const sheetFile = selectedOption.value;
-      currentDispatchTitle = selectedOption.getAttribute('data-title');
-      currentDispatchTargetUrl = getAbsoluteSheetUrl(sheetFile);
+      const lockedCls = clsSelect ? clsSelect.value : "";
+      const baseTitle = selectedOption.getAttribute('data-title');
+
+      currentDispatchTitle = lockedCls ? `${baseTitle}【🔒 鎖定 ${lockedCls} 班】` : baseTitle;
+      currentDispatchTargetUrl = buildLockedSheetUrl(sheetFile, lockedCls);
 
       document.getElementById('dispatchInfoTitle').textContent = currentDispatchTitle;
       document.getElementById('dispatchInfoUrl').textContent = currentDispatchTargetUrl;
-      document.getElementById('dispatchDirectLink').href = sheetFile;
+      document.getElementById('dispatchDirectLink').href = lockedCls ? `${sheetFile}?class=${encodeURIComponent(lockedCls)}` : sheetFile;
 
       // 生成 inline 預覽 QR Code
       const qrContainer = document.getElementById('dispatchQrcode');
@@ -402,10 +438,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      document.getElementById('selectDispatchSheet').addEventListener('change', () => {
-        updateDispatchInfo();
-      });
-      // 預設準備好 4-2 學習單
+      document.getElementById('selectDispatchSheet').addEventListener('change', updateDispatchInfo);
+      document.getElementById('selectDispatchClass')?.addEventListener('change', updateDispatchInfo);
       updateDispatchInfo();
     });
   </script>

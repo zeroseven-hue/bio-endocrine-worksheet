@@ -76,14 +76,16 @@ const MCQ_ANSWERS = {
 
 // DOM 初始化
 document.addEventListener("DOMContentLoaded", () => {
-  // 1. 支援派卷大廳 ?reset=1 清除上一位學生平板殘留資料
+  // 1. 支援派卷大廳 ?reset=1 與派卷鎖班 ?class=704
   const urlParams = new URLSearchParams(window.location.search);
+  const lockedCls = (urlParams.get("class") || urlParams.get("lockClass") || "").trim();
   if (urlParams.get("reset") === "1") {
     localStorage.removeItem(STORAGE_KEY_DATA);
     localStorage.removeItem(STORAGE_KEY_TIMESTAMP);
     localStorage.removeItem(STORAGE_KEY_SUBMITTED);
     if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, document.title, window.location.pathname);
+      const keepUrl = lockedCls ? `${window.location.pathname}?class=${encodeURIComponent(lockedCls)}` : window.location.pathname;
+      window.history.replaceState({}, document.title, keepUrl);
     }
   }
 
@@ -94,6 +96,23 @@ document.addEventListener("DOMContentLoaded", () => {
   bindStepperEvents();
   bindFormEvents();
   restoreFormData();
+
+  // 2.5 若派卷網址鎖定班級 (?class=XXX)，強制鎖定班級選單防選錯班
+  if (lockedCls) {
+    const clsSel = document.getElementById("studentClass");
+    if (clsSel && Array.from(clsSel.options).some(o => o.value === lockedCls)) {
+      clsSel.value = lockedCls;
+      clsSel.disabled = true;
+      clsSel.style.background = "#f3e8ff";
+      clsSel.style.color = "#5b21b6";
+      clsSel.style.fontWeight = "800";
+      clsSel.style.cursor = "not-allowed";
+      const lbl = document.querySelector('label[for="studentClass"]');
+      if (lbl && !lbl.querySelector('.locked-cls-tag')) {
+        lbl.insertAdjacentHTML("beforeend", ` <span class="locked-cls-tag" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd;padding:1px 6px;border-radius:999px;font-size:0.75rem;font-weight:800;">🔒 本節鎖定 ${lockedCls}</span>`);
+      }
+    }
+  }
 
   // 3. 偵測平板殘留前一位同學資料時，彈出【身分覆核門禁】確認或一鍵清空
   checkStudentIdentityAndStatus();

@@ -17,33 +17,46 @@ let currentMode = "individual"; // "individual" | "group"
 let currentStep = 1;
 let currentGland = "A";
 let autoSaveTimer = null;
+let lockedClassFromUrl = "";
+let isCurrentClassLocked = false;
+let lastCloudAutoSaveAt = 0;
 
 // ==================== 1. 初始化班級座號與事件掛載 ====================
 document.addEventListener("DOMContentLoaded", () => {
-  // 4.5 檢查 URL 是否帶有重置指令 (?reset=1)
   const urlParams = new URLSearchParams(window.location.search);
+  lockedClassFromUrl = (urlParams.get("class") || urlParams.get("lockClass") || "").trim();
+
+  // 4.5 檢查 URL 是否帶有重置指令 (?reset=1)，同時保留鎖定班級參數 (?class=...)
   if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
     localStorage.removeItem(STORAGE_KEY_INDIV);
     localStorage.removeItem(STORAGE_KEY_GROUP);
     localStorage.removeItem(STORAGE_KEY_SUBMIT_INDIV);
     localStorage.removeItem(STORAGE_KEY_SUBMIT_GROUP);
     localStorage.removeItem('BIO_4_2_LAST_TIMESTAMP');
-    window.history.replaceState({}, document.title, window.location.pathname);
+    const nextUrl = lockedClassFromUrl ? `${window.location.pathname}?class=${encodeURIComponent(lockedClassFromUrl)}` : window.location.pathname;
+    window.history.replaceState({}, document.title, nextUrl);
   }
 
   // 4.8 課堂超時 40 分鐘自動清空判定 (專為 10 分鐘推車換班設計)
   checkBioSessionTimeout();
 
   initDropdowns();
+  shuffleWorksheetOptions(); // 🎲 選項隨機洗牌防偷瞄（在還原暫存前執行，不影響已選 value）
   bindModeSwitching();
   bindStepperEvents();
   bindHumanViewerEvents();
   bindInputListeners();
+  bindCloudDraftButtons();
   loadSavedData();
+  applyLockedClassFromUrl(); // 🔒 若派卷網址附帶 ?class=XXX 則強制鎖定班級
   updateStepperCheckmarks();
   updateGlandNodeStatus();
   initExitGuard();
   checkBioStudentIdentityAndStatus();
+
+  // 查詢當前班級是否處於「🔒 下課暫停收卷」鎖定狀態
+  const initCls = document.getElementById("studentClass")?.value || lockedClassFromUrl;
+  if (initCls) checkClassLockStatus(initCls);
 
   // 若記憶為小組模式，自動恢復上次開啟的任務子分頁
   const savedGroupTab = localStorage.getItem("BIO_ACTIVE_GROUP_TAB");
@@ -203,6 +216,7 @@ function bindModeSwitching() {
     groupIdRow.classList.add("hidden");
     indivContainer.classList.remove("hidden");
     groupContainer.classList.add("hidden");
+    document.getElementById("cloudDraftBar")?.classList.remove("hidden");
     identityTitle.textContent = "個人學習單 ｜ 基本資料設定";
     showToast("已切換至【個人學習單】模式");
   });
@@ -216,6 +230,7 @@ function bindModeSwitching() {
     indivIdRow.classList.add("hidden");
     groupContainer.classList.remove("hidden");
     indivContainer.classList.add("hidden");
+    document.getElementById("cloudDraftBar")?.classList.add("hidden");
     identityTitle.textContent = "小組學習單 ｜ 彈性分組與組員設定";
     showToast("已切換至【小組學習單】模式");
   });
@@ -333,6 +348,11 @@ function goToStep(step) {
   }
 
   updateStepperCheckmarks();
+
+  // ⚡ 換關自動背景雲端暫存（至少間隔 8 秒，避免過度頻繁呼叫，忘記按暫存直接滑掉頁面也能救回）
+  if (currentMode === "individual") {
+    saveCloudDraft(true);
+  }
 }
 
 /** 檢查各關卡是否已完成作答，即時打綠勾 */
@@ -461,6 +481,7 @@ function bindInputListeners() {
   const stdClsEl = document.getElementById("studentClass");
   if (stdClsEl) {
     stdClsEl.addEventListener("change", () => {
+      if (stdClsEl.value) checkClassLockStatus(stdClsEl.value);
       const savedIndiv = localStorage.getItem(STORAGE_KEY_INDIV);
       if (savedIndiv) {
         try {
@@ -833,41 +854,133 @@ function initExitGuard() {
   });
 }
 
-/** 個人模式提交與計分 */
-function handleSubmitIndividual() {
+/** 計算個人學習單成績與「不洩漏標準答案」之逐關診斷 */
+function computeIndividualScoreAndDiagnostics() {
+  let score = 0;
+  const breakdownList = [];
+  const stepResults = [];
+
+  // 【影片一：巨人的眼淚】(15分)
+  let s1 = 0;
+  const q1Height = parseInt(document.getElementById("q1_height").value, 10);
+  if (q1Height >= 230 && q1Height <= 236) { s1 += 5; breakdownList.push("Q1巨人身高正確 (+5)"); }
+  if (document.getElementById("q1_hormone").value === "生長激素") { s1 += 5; breakdownList.push("Q1生長激素正確 (+5)"); }
+  if (document.getElementById("q1_gland").value === "腦垂腺") { s1 += 5; breakdownList.push("Q1腦垂腺正確 (+5)"); }
+  score += s1;
+  stepResults.push({ step: 1, label: "影片一（巨人的眼淚）", ok: s1 === 15 });
+
+  // 【影片二：甲狀腺機能亢進】(15分)
+  let s2 = 0;
+  const q2Checked = Array.from(document.querySelectorAll('input[name="q2_symptom"]:checked')).map(cb => cb.value);
+  const q2Traps = ["身材矮小智力受限", "血糖過高尿液排出", "血鈣過低抽搐"];
+  const hasTraps = q2Checked.some(item => q2Traps.includes(item));
+  const correctCount = q2Checked.filter(item => !q2Traps.includes(item)).length;
+  if (!hasTraps && correctCount >= 6) { s2 = 15; breakdownList.push("Q2甲亢特徵精準全對 (+15)"); }
+  else if (!hasTraps && correctCount >= 4) { s2 = 10; breakdownList.push("Q2甲亢特徵辨識良好 (+10)"); }
+  else if (!hasTraps && correctCount >= 2) { s2 = 6; breakdownList.push("Q2甲亢特徵部分正確 (+6)"); }
+  else if (hasTraps) { s2 = Math.max(3, correctCount * 2 - 4); breakdownList.push("Q2勾選含誘答項，部分得分"); }
+  score += s2;
+  stepResults.push({ step: 2, label: "影片二（甲狀腺機能亢進）", ok: s2 === 15 });
+
+  // 【影片三：不老女嬰】(15分)
+  let s3 = 0;
+  const q3Age = parseInt(document.getElementById("q3_age").value, 10);
+  if (q3Age === 30) { s3 += 5; breakdownList.push("Q3當時年齡30歲正確 (+5)"); }
+  else if (q3Age >= 28 && q3Age <= 32) { s3 += 3; breakdownList.push("Q3年齡相近採計 (+3)"); }
+  if (document.getElementById("q3_hormone").value === "甲狀腺素") { s3 += 5; breakdownList.push("Q3缺乏甲狀腺素正確 (+5)"); }
+  const q3Checked = Array.from(document.querySelectorAll('input[name="q3_symptom"]:checked')).map(cb => cb.value);
+  const q3HasTraps = q3Checked.includes("骨質疏鬆") || q3Checked.includes("血糖過高");
+  const q3CorrectCount = q3Checked.filter(item => ["影響生長發育", "智力發展受限", "心智年齡與行為能力受限"].includes(item)).length;
+  if (!q3HasTraps && q3CorrectCount >= 2) { s3 += 5; breakdownList.push("Q3呆小症特徵精準 (+5)"); }
+  score += s3;
+  stepResults.push({ step: 3, label: "影片三（不老女嬰）", ok: s3 === 15 });
+
+  // 【影片四：骨折與副甲狀腺】(15分)
+  let s4 = 0;
+  if (document.getElementById("q4_location").value === "包埋於甲狀腺背側") { s4 += 7; breakdownList.push("Q4副甲位置正確 (+7)"); }
+  if (document.getElementById("q4_function").value === "調節血鈣與磷的濃度") { s4 += 8; breakdownList.push("Q4副甲功能正確 (+8)"); }
+  score += s4;
+  stepResults.push({ step: 4, label: "影片四（骨折與副甲狀腺）", ok: s4 === 15 });
+
+  // 【影片五：超越極限？】(15分)
+  let s5 = 0;
+  if (document.getElementById("q5_hormone").value === "腎上腺素") { s5 += 4; breakdownList.push("Q5腎上腺素正確 (+4)"); }
+  if (document.getElementById("q5_location").value === "腎臟上方") { s5 += 3; breakdownList.push("Q5腎臟上方位置正確 (+3)"); }
+  const q5Checked = Array.from(document.querySelectorAll('input[name="q5_func"]:checked')).map(cb => cb.value);
+  const q5HasTrap = q5Checked.includes("腸胃消化吸收加速");
+  const q5CorrectList = ["心搏加快呼吸急促", "血壓上升", "腸胃蠕動減慢", "血糖升高", "提供更多氧氣與養分"];
+  const q5HitCount = q5Checked.filter(k => q5CorrectList.includes(k)).length;
+  if (!q5HasTrap && q5HitCount >= 4) { s5 += 8; breakdownList.push("Q5雙重應急機制精準全對 (+8)"); }
+  else if (!q5HasTrap && q5HitCount >= 2) { s5 += 5; breakdownList.push("Q5應急機制部分正確 (+5)"); }
+  score += s5;
+  stepResults.push({ step: 5, label: "影片五（超越極限）", ok: s5 === 15 });
+
+  // 【影片六：糖尿病原理】(15分)
+  let s6 = 0;
+  if (document.getElementById("q6_abnormal_hormone").value === "胰島素") { s6 += 3; }
+  if (document.getElementById("q6_lower_hormone").value === "胰島素" && document.getElementById("q6_lower_convert").value === "血糖→肝糖") { s6 += 4; breakdownList.push("Q6降血糖機制正確 (+4)"); }
+  if (document.getElementById("q6_raise_hormone").value === "升糖素" && document.getElementById("q6_raise_convert").value === "肝糖→血糖") { s6 += 4; breakdownList.push("Q6升血糖機制正確 (+4)"); }
+  const q6Care = Array.from(document.querySelectorAll('input[name="q6_care"]:checked')).map(cb => cb.value);
+  if (q6Care.includes("定時服藥/注射") && q6Care.includes("控制飲食") && q6Care.includes("規律運動") && !q6Care.includes("多吃高糖食物")) { s6 += 4; breakdownList.push("Q6照護原則全對 (+4)"); }
+  score += s6;
+  stepResults.push({ step: 6, label: "影片六（糖尿病原理）", ok: s6 === 15 });
+
+  // 【影片七：蜜蜂變性人與素養探討】(10分)
+  let s7 = 0;
+  if (document.getElementById("q7_hormone_change").value === "雄性激素減少、雌性激素增加") { s7 += 5; breakdownList.push("Q7性激素消長正確 (+5)"); }
+  const essayText = document.getElementById("q7_literacy_essay").value.trim();
+  const empathyKeywords = ["尊重", "包容", "友善", "平常心", "同理", "支持", "傾聽", "陪伴", "正常", "平等"];
+  const hasEmpathy = empathyKeywords.some(kw => essayText.includes(kw));
+  if (essayText.length >= 10 && hasEmpathy) { s7 += 5; breakdownList.push("Q7情意素養充分展現 (+5)"); }
+  else if (essayText.length >= 5) { s7 += 3; breakdownList.push("Q7素養簡答基本填寫 (+3)"); }
+  score += s7;
+  stepResults.push({ step: 7, label: "影片七（性別素養探討）", ok: s7 === 10 });
+
+  score = Math.min(100, score);
+  return { score, breakdownList, stepResults };
+}
+
+/** 個人模式提交與計分（支援雙軌首交鎖分、不洩漏正解、下課鎖定檢查、未寫完提醒改暫存） */
+async function handleSubmitIndividual() {
   const cls = document.getElementById("studentClass").value;
   const seat = document.getElementById("studentSeat").value;
   const name = document.getElementById("studentName").value.trim();
 
   // 1. 身分防呆
   if (!cls || !seat || !name) {
-    alert("⚠️ 請先完整填寫頂部的【班級、座號與學生姓名】！");
+    alert("⚠️ 請先完整填寫頂部的【班級、座號與姓名】！");
     document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
     return;
   }
 
   const validChineseRegex = /^[\u4e00-\u9fa5]{2,5}$/;
   if (!validChineseRegex.test(name)) {
-    alert("⚠️ 姓名請輸入 2~5 字繁體中文真實姓名，以利成績登錄！");
+    alert("⚠️ 姓名請輸入 2~5 字繁體中文真實姓名（填寫錯誤將酌扣成績）！");
     return;
   }
 
-  // 1.5 🔍 重複繳交防呆確認 (純前端本地檢查，0 延遲、0 網路伺服器負擔)
+  // 1.2 🔒 即時檢查老師是否已開啟【下課暫停收卷】
+  await checkClassLockStatus(cls);
+  if (isCurrentClassLocked) {
+    alert(`🔒 老師目前暫停【${cls} 班】收卷（防下課偷抄鎖定中），請待上課老師開放後再提交！`);
+    return;
+  }
+
+  // 1.5 🔍 雙軌防刷分提醒（首次正式成績會永久鎖定，允許訂正但不會覆蓋首交分數）
   const existingSubmission = localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV);
   if (existingSubmission) {
     try {
       const prev = JSON.parse(existingSubmission);
-      const prevScore = (prev.score !== undefined) ? `${prev.score} 分` : "已計分";
+      const prevFirst = prev.firstScore !== undefined ? prev.firstScore : prev.score;
       const confirmResubmit = confirm(
-        `⚠️ 系統提示：\n\n你先前已經繳交過學習單囉！（成績：${prevScore}）\n\n確定要重新送出，並以「最新的作答與分數」覆蓋原本的成績嗎？`
+        `📝【訂正送出提醒】\n\n您已完成過首次正式交卷（首次鎖定成績：${prevFirst !== undefined ? prevFirst + ' 分' : '已鎖定'}）。\n\n✅ 系統鼓勵您訂正學習，但「首次正式成績」會永久保留不覆蓋；本次送出將另記為「訂正後成績」與重交次數供老師檢視。\n\n確定要送出本次訂正嗎？`
       );
-      if (!confirmResubmit) {
-        return; // 學生點選取消，立即終止，原成績毫髮無傷
-      }
+      if (!confirmResubmit) return;
     } catch (e) {}
   }
 
-  // 2. 未完成題目防呆檢查
+  // 2. 未完成題目防呆檢查（若尚未寫完 7 關，提醒改用「💾 暫存進度到雲端」以免提早鎖定首交分數！）
+  updateStepperCheckmarks();
   const uncompleted = [];
   for (let s = 1; s <= 7; s++) {
     const btn = document.querySelector(`.step-btn[data-step="${s}"]`);
@@ -877,164 +990,59 @@ function handleSubmitIndividual() {
   }
 
   if (uncompleted.length > 0) {
-    const confirmSubmit = confirm(`⚠️ 提示：你還有以下關卡尚未完整填寫：\n【 ${uncompleted.join("、 ")} 】\n\n確定現在就要提早交卷嗎？（未完成題目將不計分）`);
+    const confirmSubmit = confirm(
+      `⚠️ 系統偵測您還有以下關卡尚未完成：\n【 ${uncompleted.join("、 ")} 】\n\n💡 若本節課還沒教完，請按「取消」並改點上方的【💾 暫存進度到雲端】，下節課換平板也能接續寫！\n⚠️ 若確定現在就要提前「正式交卷」（首次成績將立即鎖定），請按「確定」。`
+    );
     if (!confirmSubmit) return;
   }
 
-  // 3. 前端客觀題與情意素養計分（總分 100 分，對齊 Rubric 評分規準）
-  let score = 0;
-  const breakdownList = [];
+  // 3. 儲存最新本地草稿並計算分數（⚠️ 交卷前彈窗絕不提前偷露分數，防止反覆取消試分！）
+  saveCurrentData();
+  const { score, breakdownList, stepResults } = computeIndividualScoreAndDiagnostics();
 
-  // 【影片一：巨人的眼淚】(15分)
-  const q1Height = parseInt(document.getElementById("q1_height").value, 10);
-  if (q1Height >= 230 && q1Height <= 236) {
-    score += 5;
-    breakdownList.push("Q1巨人身高正確 (+5)");
-  }
-  if (document.getElementById("q1_hormone").value === "生長激素") {
-    score += 5;
-    breakdownList.push("Q1生長激素正確 (+5)");
-  }
-  if (document.getElementById("q1_gland").value === "腦垂腺") {
-    score += 5;
-    breakdownList.push("Q1腦垂腺正確 (+5)");
-  }
+  const doFinalSubmit = () => {
+    const payload = {
+      sheetId: "4-2",
+      mode: "individual",
+      dualTrack: true,
+      class: cls,
+      studentClass: cls,
+      seatOrGroup: seat,
+      studentSeat: seat,
+      nameOrMembers: name,
+      studentName: name,
+      score: score,
+      scoreBreakdown: breakdownList,
+      essay: document.getElementById("q7_literacy_essay").value.trim(),
+      detailData: JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}"),
+      timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+    };
+    sendToGAS(payload, score, stepResults);
+  };
 
-  // 【影片二：甲狀腺機能亢進】(15分)
-  // 正確項 (共8項)：新陳代謝過高/消瘦, 眼凸, 手抖, 肌肉萎縮, 皮膚粗糙, 緊張頭痛, 血壓飆高/心臟負擔大, 骨質疏鬆
-  // 誘答項 (共3項)：身材矮小智力受限(呆小症), 血糖過高尿液排出(糖尿病), 血鈣過低抽搐(副甲狀腺)
-  const q2Checked = Array.from(document.querySelectorAll('input[name="q2_symptom"]:checked')).map(cb => cb.value);
-  const q2Traps = ["身材矮小智力受限", "血糖過高尿液排出", "血鈣過低抽搐"];
-  const hasTraps = q2Checked.some(item => q2Traps.includes(item));
-  const correctCount = q2Checked.filter(item => !q2Traps.includes(item)).length;
+  // 4. 彈出【身分再次核對】防呆確認 Modal（不洩漏分數）
+  const idModal = document.getElementById("identityConfirmModal");
+  if (idModal) {
+    document.getElementById("confirmClassDisplay").textContent = `${cls} 班`;
+    document.getElementById("confirmSeatDisplay").textContent = seat;
+    document.getElementById("confirmNameDisplay").textContent = name;
+    idModal.style.display = "flex";
 
-  if (!hasTraps && correctCount >= 6) {
-    score += 15;
-    breakdownList.push(`Q2甲亢特徵精準全對 (+15)`);
-  } else if (!hasTraps && correctCount >= 4) {
-    score += 10;
-    breakdownList.push(`Q2甲亢特徵辨識良好 (+10)`);
-  } else if (!hasTraps && correctCount >= 2) {
-    score += 6;
-    breakdownList.push(`Q2甲亢特徵部分正確 (+6)`);
-  } else if (hasTraps) {
-    score += Math.max(3, correctCount * 2 - 4);
-    breakdownList.push(`Q2勾選含誘答項，部分得分`);
-  }
-
-  // 【影片三：不老女嬰】(15分)
-  // 年齡標準答案 30 歲
-  const q3Age = parseInt(document.getElementById("q3_age").value, 10);
-  if (q3Age === 30) {
-    score += 5;
-    breakdownList.push("Q3當時年齡30歲正確 (+5)");
-  } else if (q3Age >= 28 && q3Age <= 32) {
-    score += 3;
-    breakdownList.push("Q3年齡相近採計 (+3)");
-  }
-  if (document.getElementById("q3_hormone").value === "甲狀腺素") {
-    score += 5;
-    breakdownList.push("Q3缺乏甲狀腺素正確 (+5)");
-  }
-  const q3Checked = Array.from(document.querySelectorAll('input[name="q3_symptom"]:checked')).map(cb => cb.value);
-  const q3HasTraps = q3Checked.includes("骨質疏鬆") || q3Checked.includes("血糖過高");
-  const q3CorrectCount = q3Checked.filter(item => ["影響生長發育", "智力發展受限", "心智年齡與行為能力受限"].includes(item)).length;
-  if (!q3HasTraps && q3CorrectCount >= 2) {
-    score += 5;
-    breakdownList.push("Q3呆小症特徵精準 (+5)");
-  }
-
-  // 【影片四：骨折與副甲狀腺】(15分)
-  if (document.getElementById("q4_location").value === "包埋於甲狀腺背側") {
-    score += 7;
-    breakdownList.push("Q4副甲位置正確 (+7)");
-  }
-  if (document.getElementById("q4_function").value === "調節血鈣與磷的濃度") {
-    score += 8;
-    breakdownList.push("Q4副甲功能正確 (+8)");
-  }
-
-  // 【影片五：超越極限？】(15分，雙重機制評分)
-  if (document.getElementById("q5_hormone").value === "腎上腺素") {
-    score += 4;
-    breakdownList.push("Q5腎上腺素正確 (+4)");
-  }
-  if (document.getElementById("q5_location").value === "腎臟上方") {
-    score += 3;
-    breakdownList.push("Q5腎臟上方位置正確 (+3)");
-  }
-  const q5Checked = Array.from(document.querySelectorAll('input[name="q5_func"]:checked')).map(cb => cb.value);
-  const q5HasTrap = q5Checked.includes("腸胃消化吸收加速");
-  const q5CorrectList = ["心搏加快呼吸急促", "血壓上升", "腸胃蠕動減慢", "血糖升高", "提供更多氧氣與養分"];
-  const q5HitCount = q5Checked.filter(k => q5CorrectList.includes(k)).length;
-  if (!q5HasTrap && q5HitCount >= 4) {
-    score += 8;
-    breakdownList.push("Q5雙重應急機制精準全對 (+8)");
-  } else if (!q5HasTrap && q5HitCount >= 2) {
-    score += 5;
-    breakdownList.push("Q5應急機制部分正確 (+5)");
-  }
-
-  // 【影片六：糖尿病原理】(15分)
-  if (document.getElementById("q6_abnormal_hormone").value === "胰島素") {
-    score += 3;
-  }
-  if (document.getElementById("q6_lower_hormone").value === "胰島素" && document.getElementById("q6_lower_convert").value === "血糖→肝糖") {
-    score += 4;
-    breakdownList.push("Q6降血糖機制正確 (+4)");
-  }
-  if (document.getElementById("q6_raise_hormone").value === "升糖素" && document.getElementById("q6_raise_convert").value === "肝糖→血糖") {
-    score += 4;
-    breakdownList.push("Q6升血糖機制正確 (+4)");
-  }
-  const q6Care = Array.from(document.querySelectorAll('input[name="q6_care"]:checked')).map(cb => cb.value);
-  if (q6Care.includes("定時服藥/注射") && q6Care.includes("控制飲食") && q6Care.includes("規律運動") && !q6Care.includes("多吃高糖食物")) {
-    score += 4;
-    breakdownList.push("Q6照護原則全對 (+4)");
-  }
-
-  // 【影片七：蜜蜂變性人與素養探討】(10分)
-  if (document.getElementById("q7_hormone_change").value === "雄性激素減少、雌性激素增加") {
-    score += 5;
-    breakdownList.push("Q7性激素消長正確 (+5)");
-  }
-  // 情意素養簡答（依據 Rubric：展現尊重、包容、友善、平常心等正面態度給分）
-  const essayText = document.getElementById("q7_literacy_essay").value.trim();
-  const empathyKeywords = ["尊重", "包容", "友善", "平常心", "同理", "支持", "傾聽", "陪伴", "正常", "平等"];
-  const hasEmpathy = empathyKeywords.some(kw => essayText.includes(kw));
-  if (essayText.length >= 10 && hasEmpathy) {
-    score += 5;
-    breakdownList.push("Q7情意素養充分展現 (+5)");
-  } else if (essayText.length >= 5) {
-    score += 3;
-    breakdownList.push("Q7素養簡答基本填寫 (+3)");
-  }
-
-  score = Math.min(100, score);
-
-  // 雙重確認身分彈窗防呆
-  if (!confirm("📋【學習單送出身分核對】\n\n請確認您的身分：\n" + cls + " 班 " + seat + " 號 " + name + "\n初評得分：" + score + " 分\n\n⚠️ 送出後成績將直接登錄至老師試算表！確定要現在送出嗎？")) {
+    document.getElementById("btnConfirmModify").onclick = () => {
+      idModal.style.display = "none";
+      document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    };
+    document.getElementById("btnConfirmSubmit").onclick = () => {
+      idModal.style.display = "none";
+      doFinalSubmit();
+    };
     return;
   }
 
-  // 打包 Payload 送出
-  const payload = {
-    sheetId: "4-2",
-    mode: "individual",
-    class: cls,
-    studentClass: cls,
-    seatOrGroup: seat,
-    studentSeat: seat,
-    nameOrMembers: name,
-    studentName: name,
-    score: score,
-    scoreBreakdown: breakdownList,
-    essay: document.getElementById("q7_literacy_essay").value.trim(),
-    detailData: JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}"),
-    timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
-  };
-
-  sendToGAS(payload, score);
+  if (!confirm(`📋【學習單送出身分核對】\n\n班級：${cls} 班\n座號：${seat} 號\n姓名：${name}\n\n⚠️ 首次正式交卷成績將永久鎖定（後續訂正將另列紀錄）。確定送出嗎？`)) {
+    return;
+  }
+  doFinalSubmit();
 }
 
 /** 小組模式提交與防呆驗證 */
@@ -1210,9 +1218,8 @@ function handleSubmitGroup() {
   sendToGAS(payload, score);
 }
 
-// ==================== 7. 後端 GAS 傳送 ＋ 8 秒降級機制 ====================
-function sendToGAS(payload, score) {
-  // 顯示彈窗
+// ==================== 7. 後端 GAS 傳送 ＋ 8 秒降級 ＋ 雙軌防洗分與不露正解診斷 ====================
+function sendToGAS(payload, score, stepResults) {
   const modal = document.getElementById("resultModal");
   const scoreVal = document.getElementById("scoreVal");
   const scoreStatus = document.getElementById("scoreStatus");
@@ -1223,40 +1230,53 @@ function sendToGAS(payload, score) {
   const inlineShortcut = document.getElementById(payload.mode === "individual" ? "btnNextStudentInline" : "btnNextGroupInline");
   if (inlineShortcut) inlineShortcut.classList.remove("hidden");
 
+  // 🙈 防抄襲診斷：只提示哪幾關有錯、絕不印出標準答案文字
+  let diagHtml = "";
+  if (Array.isArray(stepResults) && stepResults.length > 0) {
+    const wrongSteps = stepResults.filter(r => !r.ok);
+    if (wrongSteps.length === 0) {
+      diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！全部 7 個影片關卡皆已達標！</div>`;
+    } else {
+      diagHtml = `
+        <div style="margin-top:8px; padding:8px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; color:#92400e; font-size:0.88rem; line-height:1.55;">
+          <strong>🔎 自主訂正方向提示（不直接顯示答案，請回頭看影片思考）：</strong><br>
+          ${wrongSteps.map(w => `• ${w.label} 尚有錯誤或漏勾`).join("<br>")}
+        </div>
+      `;
+    }
+  }
+
   scoreStatus.textContent = "📡 正在向課堂伺服器同步成績，請稍候...";
   detailsBox.innerHTML = `
     <div><strong>作答模式：</strong>${payload.mode === "individual" ? "個人學習單" : "小組學習單"}</div>
     <div><strong>身分：</strong>${payload.class} 班 ${payload.seatOrGroup} ｜ ${payload.nameOrMembers}</div>
-    <div style="margin-top:6px; color:#7c3aed;">正在建立加密通道送出作答數據...</div>
+    ${diagHtml}
+    <div id="gasReceiptLine" style="margin-top:8px; color:#7c3aed;">正在建立加密通道送出作答數據...</div>
   `;
 
-  // 8 秒逾時防塞車降級機制
   let isHandled = false;
   const timeoutId = setTimeout(() => {
     if (!isHandled) {
       isHandled = true;
       scoreStatus.textContent = "⚠️ 學校 Wi-Fi 塞車延遲，成績已為您快照備份！";
-      detailsBox.innerHTML += `
-        <div style="margin-top:8px; padding:8px; background:#fef3c7; border-radius:6px; color:#92400e;">
-          <strong>備援通報：</strong>校園網路稍有雍塞，您的成績 (${score}分) 已安全快照留存於此平板中。<br>
-          請直接向任課生物老師出示本畫面進行手動核對登記即可！
-        </div>
-      `;
+      const line = document.getElementById("gasReceiptLine");
+      if (line) {
+        line.innerHTML = `
+          <div style="padding:8px; background:#fef3c7; border-radius:6px; color:#92400e;">
+            <strong>備援通報：</strong>校園網路稍有雍塞，您的成績 (${score}分) 已安全快照留存於此平板中。<br>
+            請直接向任課生物老師出示本畫面進行手動核對登記即可！
+          </div>
+        `;
+      }
     }
   }, 8000);
 
-  // 若尚未設定真實 GAS URL 則提供優雅展示
   if (!GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") {
     setTimeout(() => {
       clearTimeout(timeoutId);
       isHandled = true;
       scoreStatus.textContent = "✅ 本地批改完成（尚未配置 GAS_URL）";
-      detailsBox.innerHTML += `
-        <div style="margin-top:8px; color:#059669;">
-          🎉 成績批改完成！若要上傳 Google 試算表，請在 <code>game.js</code> 第 7 行填入您的 GAS Web App 部署網址。
-        </div>
-      `;
-    }, 1000);
+    }, 800);
     return;
   }
 
@@ -1270,35 +1290,56 @@ function sendToGAS(payload, score) {
       clearTimeout(timeoutId);
       if (isHandled) return;
       isHandled = true;
+      const line = document.getElementById("gasReceiptLine");
 
-      // 紀錄送出快照以防重複點擊覆蓋（個人與小組雙模式）
+      // 🔒 老師已鎖定收卷（下課防偷抄）
+      if (data && data.status === "locked") {
+        isCurrentClassLocked = true;
+        updateClassLockBanner(payload.class);
+        scoreVal.textContent = "🔒";
+        scoreStatus.textContent = "🔒 目前非開放交卷時段，未計入送出！";
+        if (line) {
+          line.innerHTML = `<div style="padding:8px; background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; color:#991b1b; font-weight:800;">${data.message || "老師目前已暫停收卷，請待上課開放後再送出！"}</div>`;
+        }
+        return;
+      }
+
+      // 紀錄本機送出快照（保留首交鎖定分數）
+      const lockedFirst = (data && typeof data.firstScore === "number") ? data.firstScore : score;
       try {
         const key = payload.mode === "individual" ? STORAGE_KEY_SUBMIT_INDIV : STORAGE_KEY_SUBMIT_GROUP;
         localStorage.setItem(key, JSON.stringify({
           timestamp: payload.timestamp,
           score: score,
+          firstScore: lockedFirst,
+          submitCount: (data && data.submitCount) || 1,
           target: `${payload.class}班 ${payload.seatOrGroup}`
         }));
       } catch (e) {}
 
-      scoreStatus.textContent = "🎉 成績已成功登錄至任課教師雲端試算表！";
-      detailsBox.innerHTML += `
-        <div style="margin-top:8px; color:#059669;">
-          <strong>雲端回執：</strong>${data.message || "成績上傳成功"} (更新時間: ${new Date().toLocaleTimeString()})
-        </div>
-      `;
+      if (data && data.isRevision) {
+        scoreStatus.textContent = `📝 訂正已登錄！（首次成績鎖定 ${data.firstScore} 分）`;
+        if (line) {
+          line.innerHTML = `
+            <div style="padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-weight:700; line-height:1.5;">
+              🔒 <strong>首次正式成績（已鎖定不覆蓋）：</strong>${data.firstScore} 分<br>
+              ✏️ <strong>本次訂正成績（第 ${data.submitCount} 次）：</strong>${data.latestScore} 分（已同步給老師檢視）
+            </div>
+          `;
+        }
+      } else {
+        scoreStatus.textContent = "🎉 首次正式交卷成功！成績已登錄鎖定";
+        if (line) {
+          line.innerHTML = `<div style="color:#059669; font-weight:700;"><strong>雲端回執：</strong>${(data && data.message) || "成績上傳成功"} (${new Date().toLocaleTimeString()})</div>`;
+        }
+      }
     })
     .catch(err => {
       clearTimeout(timeoutId);
       if (isHandled) return;
       isHandled = true;
       console.warn("GAS 送出略過或離線", err);
-      scoreStatus.textContent = "⚠️ 已快照存於本機離線緩存";
-      detailsBox.innerHTML += `
-        <div style="margin-top:8px; color:#b45309;">
-          數據已完整妥善存於瀏覽器 LocalStorage，請向老師出示本畫面。
-        </div>
-      `;
+      scoreStatus.textContent = "⚠️ 網路不穩，已為您保留本機紀錄";
     });
 }
 
@@ -1392,6 +1433,241 @@ function startFreshBioQuiz(skipConfirm) {
     localStorage.removeItem(STORAGE_KEY_SUBMIT_INDIV);
     localStorage.removeItem(STORAGE_KEY_SUBMIT_GROUP);
     localStorage.removeItem('BIO_4_2_LAST_TIMESTAMP');
-    location.reload();
+    if (lockedClassFromUrl) {
+      window.location.href = `${window.location.pathname}?class=${encodeURIComponent(lockedClassFromUrl)}`;
+    } else {
+      location.reload();
+    }
+  }
+}
+
+// ==================== 9. 派卷鎖班、選項隨機洗牌、跨節雲端暫存/載入、下課鎖定檢查 ====================
+
+/** 🔒 若老師透過派卷 QR Code 鎖定班級 (?class=704)，自動選取並鎖定班級選單 */
+function applyLockedClassFromUrl() {
+  if (!lockedClassFromUrl) return;
+  const targets = [document.getElementById("studentClass"), document.getElementById("groupClass")];
+  targets.forEach(sel => {
+    if (!sel) return;
+    const hasOpt = Array.from(sel.options).some(o => o.value === lockedClassFromUrl);
+    if (hasOpt) {
+      sel.value = lockedClassFromUrl;
+      sel.disabled = true;
+      sel.style.background = "#f3e8ff";
+      sel.style.color = "#5b21b6";
+      sel.style.fontWeight = "800";
+      sel.style.cursor = "not-allowed";
+    }
+  });
+  const badge = document.getElementById("lockedClassBadge");
+  if (badge) {
+    badge.textContent = `🔒 本節鎖定 ${lockedClassFromUrl}`;
+    badge.classList.remove("hidden");
+  }
+}
+
+/** 🎲 選項隨機洗牌（防止偷瞄隔壁螢幕位置照抄，載入草稿前執行故不影響還原） */
+function shuffleWorksheetOptions() {
+  const shuffleChildren = (parent, filterFn) => {
+    if (!parent) return;
+    const items = Array.from(parent.children).filter(filterFn);
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    items.forEach(el => parent.appendChild(el));
+  };
+
+  // 洗牌多選題與單選題群組（個人學習單內）
+  document.querySelectorAll("#individualModeContainer .checkbox-grid, #individualModeContainer .radio-group").forEach(group => {
+    shuffleChildren(group, el => el.tagName === "LABEL");
+  });
+
+  // 洗牌個人學習單內的下拉題目選項（保留第 0 項 placeholder）
+  const skipIds = new Set(["studentClass", "studentSeat", "groupClass", "groupNum", "groupSize"]);
+  document.querySelectorAll("#individualModeContainer select").forEach(sel => {
+    if (skipIds.has(sel.id)) return;
+    const opts = Array.from(sel.options);
+    if (opts.length <= 2) return;
+    const first = opts[0];
+    const rest = opts.slice(1);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    sel.innerHTML = "";
+    sel.appendChild(first);
+    rest.forEach(o => sel.appendChild(o));
+  });
+}
+
+/** 🔒 查詢當前班級是否處於「下課暫停收卷」鎖定狀態 */
+async function checkClassLockStatus(cls) {
+  if (!cls || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  try {
+    const res = await fetch(`${GAS_URL}?action=getClassLock&sheetId=4-2&studentClass=${encodeURIComponent(cls)}`);
+    const data = await res.json();
+    if (data && data.status === "success") {
+      isCurrentClassLocked = Boolean(data.isLocked);
+      updateClassLockBanner(cls);
+    }
+  } catch (e) {}
+}
+
+function updateClassLockBanner(cls) {
+  const banner = document.getElementById("classLockBanner");
+  if (!banner) return;
+  if (isCurrentClassLocked) {
+    banner.textContent = `🔒 老師目前暫停【${cls || "本班"} 班】收卷（下課防偷抄鎖定中），請待上課老師開放後再暫存或正式交卷！`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
+/** ☁️ 綁定「載入上節課進度」與「暫存進度到雲端」按鈕 */
+function bindCloudDraftButtons() {
+  const btnSave = document.getElementById("btnSaveCloudDraft");
+  const btnLoad = document.getElementById("btnLoadCloudDraft");
+  if (btnSave) btnSave.addEventListener("click", () => saveCloudDraft(false));
+  if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft());
+}
+
+/** 💾 暫存進度到雲端（支援手動點擊 & 換關背景靜默自動備份） */
+async function saveCloudDraft(isSilent) {
+  const cls = document.getElementById("studentClass")?.value || "";
+  const seat = document.getElementById("studentSeat")?.value || "";
+  const name = document.getElementById("studentName")?.value.trim() || "";
+  const validName = /^[\u4e00-\u9fa5]{2,5}$/.test(name);
+
+  if (!cls || !seat || !validName) {
+    if (!isSilent) {
+      alert("⚠️ 請先填好上方的【班級、座號與中文真實姓名】，才能暫存到雲端喔！");
+      document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    }
+    return;
+  }
+
+  if (isSilent && Date.now() - lastCloudAutoSaveAt < 8000) return;
+  lastCloudAutoSaveAt = Date.now();
+
+  saveCurrentData();
+  updateStepperCheckmarks();
+  let completedCount = 0;
+  for (let s = 1; s <= 7; s++) {
+    const btn = document.querySelector(`.step-btn[data-step="${s}"]`);
+    if (btn && btn.classList.contains("completed")) completedCount++;
+  }
+  const { score } = computeIndividualScoreAndDiagnostics();
+  const statusEl = document.getElementById("cloudDraftStatus");
+  const btnSave = document.getElementById("btnSaveCloudDraft");
+
+  if (!isSilent && btnSave) btnSave.disabled = true;
+  if (statusEl) statusEl.textContent = "⏳ 正在同步進度至雲端...";
+
+  try {
+    const payload = {
+      action: "saveDraft",
+      sheetId: "4-2",
+      studentClass: cls,
+      studentSeat: seat,
+      studentName: name,
+      progressCount: completedCount,
+      previewScore: score,
+      draftData: JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}"),
+      timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+    };
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data && data.status === "locked") {
+      isCurrentClassLocked = true;
+      updateClassLockBanner(cls);
+      if (statusEl) statusEl.textContent = "🔒 老師目前暫停收卷，暫存未寫入雲端";
+      if (!isSilent) alert(data.message || "老師目前已暫停收卷！");
+    } else {
+      const t = new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (statusEl) statusEl.textContent = `☁️ 已雲端備份（完成 ${completedCount}/7 關 · ${t}）`;
+      if (!isSilent) showToast(`☁️ 進度已安全存到雲端（完成 ${completedCount}/7 關），下節課換平板也能載入！`);
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "💾 雲端暫時離線，已安全留存於本機暫存";
+    if (!isSilent) showToast("⚠️ 網路不穩，目前先為您保存在這台平板本機中");
+  } finally {
+    if (!isSilent && btnSave) btnSave.disabled = false;
+  }
+}
+
+/** ☁️ 跨平板載入上節課雲端進度 */
+async function loadCloudDraft() {
+  const cls = document.getElementById("studentClass")?.value || "";
+  const seat = document.getElementById("studentSeat")?.value || "";
+  const name = document.getElementById("studentName")?.value.trim() || "";
+  const validName = /^[\u4e00-\u9fa5]{2,5}$/.test(name);
+
+  if (!cls || !seat || !validName) {
+    alert("⚠️ 請先選好您的【班級、座號】並輸入【真實姓名】，系統才能從雲端找回您上節課的進度！");
+    document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+
+  const btnLoad = document.getElementById("btnLoadCloudDraft");
+  const statusEl = document.getElementById("cloudDraftStatus");
+  if (btnLoad) btnLoad.disabled = true;
+  if (statusEl) statusEl.textContent = "🔎 正在向雲端查詢您的上節課進度...";
+
+  try {
+    const url = `${GAS_URL}?action=getDraft&sheetId=4-2&studentClass=${encodeURIComponent(cls)}&studentSeat=${encodeURIComponent(seat)}&studentName=${encodeURIComponent(name)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (data && typeof data.isLocked === "boolean") {
+      isCurrentClassLocked = data.isLocked;
+      updateClassLockBanner(cls);
+    }
+
+    let restoredObj = null;
+    let noticeMsg = "";
+
+    if (data && data.hasDraft && data.draft && data.draft.draftData) {
+      restoredObj = data.draft.draftData;
+      noticeMsg = `✅ 已找回上節課雲端暫存進度（已完成 ${data.draft.progressCount || 0}/7 關）！請繼續作答。`;
+    } else if (data && data.alreadySubmitted && data.submitted && data.submitted.answers) {
+      restoredObj = data.submitted.answers;
+      noticeMsg = `📝 已載入您先前交卷的作答內容（首次鎖定成績：${data.submitted.firstScore} 分，可於本畫面檢視或訂正）。`;
+      localStorage.setItem(STORAGE_KEY_SUBMIT_INDIV, JSON.stringify({
+        timestamp: data.submitted.timestamp,
+        score: data.submitted.latestScore,
+        firstScore: data.submitted.firstScore,
+        submitCount: data.submitted.submitCount,
+        target: `${cls}班 ${seat}`
+      }));
+      document.getElementById("btnNextStudentInline")?.classList.remove("hidden");
+    }
+
+    if (restoredObj) {
+      restoredObj.class = cls;
+      restoredObj.seat = seat;
+      restoredObj.name = name;
+      localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(restoredObj));
+      localStorage.setItem('BIO_4_2_LAST_TIMESTAMP', Date.now().toString());
+      loadSavedData();
+      applyLockedClassFromUrl();
+      updateStepperCheckmarks();
+      if (statusEl) statusEl.textContent = noticeMsg;
+      showToast(noticeMsg);
+    } else {
+      const noMsg = `ℹ️ 雲端目前查無【${cls} 班 ${seat} 號 ${name}】的上節課暫存，請直接從第 1 關開始作答！`;
+      if (statusEl) statusEl.textContent = noMsg;
+      alert(noMsg);
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
+    alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
+  } finally {
+    if (btnLoad) btnLoad.disabled = false;
   }
 }

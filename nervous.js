@@ -23,13 +23,15 @@ let resultMode = null;
 
 // ==================== 1. 初始化班級座號與事件掛載 ====================
 document.addEventListener("DOMContentLoaded", () => {
-  // 4.5 檢查 URL 是否帶有重置指令 (?reset=1 或 ?fresh=1)
+  // 4.5 檢查 URL 是否帶有重置指令 (?reset=1 或 ?fresh=1) 與派卷鎖班 (?class=704)
   const urlParams = new URLSearchParams(window.location.search);
+  const lockedCls = (urlParams.get('class') || urlParams.get('lockClass') || '').trim();
   if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
     clearWorksheetDraft("individual");
     clearWorksheetDraft("group");
     localStorage.removeItem('BIO_4_1_LAST_TIMESTAMP');
-    window.history.replaceState({}, document.title, window.location.pathname);
+    const keepUrl = lockedCls ? `${window.location.pathname}?class=${encodeURIComponent(lockedCls)}` : window.location.pathname;
+    window.history.replaceState({}, document.title, keepUrl);
   }
 
   // 4.8 課堂超時 40 分鐘自動清空判定 (專為 10 分鐘推車換班設計)
@@ -42,6 +44,22 @@ document.addEventListener("DOMContentLoaded", () => {
   bindInputListeners();
   initReactionChart();
   loadSavedData();
+  if (lockedCls) {
+    [document.getElementById("studentClass"), document.getElementById("groupClass")].forEach(clsSel => {
+      if (clsSel && Array.from(clsSel.options).some(o => o.value === lockedCls)) {
+        clsSel.value = lockedCls;
+        clsSel.disabled = true;
+        clsSel.style.background = "#f3e8ff";
+        clsSel.style.color = "#5b21b6";
+        clsSel.style.fontWeight = "800";
+        clsSel.style.cursor = "not-allowed";
+      }
+    });
+    const lbl = document.querySelector('label[for="studentClass"]');
+    if (lbl && !lbl.querySelector('.locked-cls-tag')) {
+      lbl.insertAdjacentHTML("beforeend", ` <span class="locked-cls-tag" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd;padding:1px 6px;border-radius:999px;font-size:0.75rem;font-weight:800;">🔒 本節鎖定 ${lockedCls}</span>`);
+    }
+  }
   renderReactionChart();
   updateStepperCheckmarks();
   updateCenterNodeStatus();

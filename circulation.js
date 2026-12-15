@@ -95,22 +95,41 @@ function seekVideoTo(seconds) {
 
 // 4. 生命週期啟動
 document.addEventListener("DOMContentLoaded", () => {
-  // ① 檢查 URL 重置指令 (?reset=1 或 ?fresh=1)
+  // ① 檢查 URL 重置指令 (?reset=1 或 ?fresh=1) 與派卷鎖班 (?class=704)
   const urlParams = new URLSearchParams(window.location.search);
+  const lockedCls = (urlParams.get('class') || urlParams.get('lockClass') || '').trim();
   if (urlParams.get('reset') === '1' || urlParams.get('fresh') === '1') {
     startFreshQuiz(true);
-    window.history.replaceState({}, document.title, window.location.pathname);
+    const keepUrl = lockedCls ? `${window.location.pathname}?class=${encodeURIComponent(lockedCls)}` : window.location.pathname;
+    window.history.replaceState({}, document.title, keepUrl);
   }
 
   // ② 40 分鐘超時自動清理
   checkBioSessionTimeout();
 
-  // ③ 初始化純數字班級 (701~710) 與 前導零座號 (01~35)
+  // ③ 初始化純數字班級 (701~710 + 7甲/7乙/7丙) 與 前導零座號 (01~35)
   initClassSeatDropdowns();
 
   // ④ 綁定事件與載入暫存
   bindEventListeners();
   loadSavedData();
+
+  // ④.5 若派卷網址鎖定班級 (?class=XXX)，強制鎖定班級選單防選錯班
+  if (lockedCls) {
+    const clsSel = document.getElementById("studentClass");
+    if (clsSel && Array.from(clsSel.options).some(o => o.value === lockedCls)) {
+      clsSel.value = lockedCls;
+      clsSel.disabled = true;
+      clsSel.style.background = "#f3e8ff";
+      clsSel.style.color = "#5b21b6";
+      clsSel.style.fontWeight = "800";
+      clsSel.style.cursor = "not-allowed";
+      const lbl = document.querySelector('label[for="studentClass"]');
+      if (lbl && !lbl.querySelector('.locked-cls-tag')) {
+        lbl.insertAdjacentHTML("beforeend", ` <span class="locked-cls-tag" style="background:#f3e8ff;color:#6d28d9;border:1px solid #c4b5fd;padding:1px 6px;border-radius:999px;font-size:0.75rem;font-weight:800;">🔒 本節鎖定 ${lockedCls}</span>`);
+      }
+    }
+  }
 
   // ⑤ 身分覆核門禁檢查
   checkStudentIdentityAndStatus();

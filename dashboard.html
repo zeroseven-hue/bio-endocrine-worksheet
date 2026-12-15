@@ -431,6 +431,35 @@
     }
     .seat-card.absent .seat-name { color: #94a3b8; }
     .seat-card.absent .seat-status-text { color: #64748b; }
+
+    /* 🟡 跨節課雲端暫存進度狀態（作答中尚未正式交卷） */
+    .seat-card.draft {
+      background: #fefce8 !important;
+      border: 2px solid #eab308 !important;
+      box-shadow: 0 2px 8px rgba(234, 179, 8, 0.18);
+    }
+    .seat-card.draft .seat-num { color: #a16207 !important; font-weight: 800; }
+    .seat-card.draft .seat-name { color: #854d0e !important; font-weight: 800; }
+    .seat-draft-badge {
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #854d0e;
+      background: #fef08a;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid #facc15;
+    }
+    .seat-revision-tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: #1d4ed8;
+      background: #dbeafe;
+      padding: 1px 5px;
+      border-radius: 4px;
+      margin-top: 2px;
+    }
     /* ⚠️ 同號衝突警示狀態 (兩位以上不同姓名誤劃同號) */
     .seat-card.conflict {
       background: #fef3c7 !important;
@@ -681,6 +710,11 @@
           <option value="amber">🍯 經典琥珀金</option>
         </select>
 
+        <!-- 🔒 下課暫停收卷 / 上課開放作答 一鍵開關 -->
+        <button type="button" id="btnClassLockToggle" class="btn-tool" onclick="toggleClassSubmissionLock()" style="background: rgba(16, 185, 129, 0.28); border-color: #34d399; font-weight: 800;" title="下課鐘響前點一下即可鎖定本班禁止交卷，防下課偷抄；上課再點一下立即開放">
+          🔓 收卷開放中
+        </button>
+
         <!-- 分數隱私遮蔽 -->
         <button type="button" class="btn-tool" onclick="toggleScoreVisibility()">
           👁️ <span id="scoreToggleText">隱藏分數</span>
@@ -822,6 +856,8 @@
 
     let currentLiveRecords = [];
     let currentSeatDataMap = new Map();
+    let currentDraftMap = new Map(); // 跨節雲端暫存進度 (seat -> draft)
+    let isCurrentClassLocked = false;
     let absentSeatsSet = new Set();
     let currentNervousCohort = "";
     let localAttendanceCache = new Map(); // 班級出缺席與應到人數本地記憶防洗掉
@@ -864,6 +900,57 @@
       } else {
         seatMatrix.classList.remove('hide-score');
         document.getElementById('scoreToggleText').textContent = '隱藏分數';
+      }
+    }
+
+    // 4.5 🔒 教師一鍵切換「開放收卷 / 下課暫停收卷」開關
+    function updateClassLockButtonUi() {
+      const btn = document.getElementById('btnClassLockToggle');
+      if (!btn) return;
+      if (isCurrentClassLocked) {
+        btn.innerHTML = '🔒 已暫停收卷（點擊開放）';
+        btn.style.background = 'rgba(239, 68, 68, 0.35)';
+        btn.style.borderColor = '#fca5a5';
+      } else {
+        btn.innerHTML = '🔓 收卷開放中（點擊鎖定）';
+        btn.style.background = 'rgba(16, 185, 129, 0.28)';
+        btn.style.borderColor = '#34d399';
+      }
+    }
+
+    async function toggleClassSubmissionLock() {
+      const classVal = document.getElementById('selectClass').value;
+      const unitVal = document.getElementById('selectUnit').value;
+      const nextState = !isCurrentClassLocked;
+      const confirmMsg = nextState
+        ? `🔒 確定要【暫停】${classVal} 班（單元 ${unitVal}）的收卷與暫存嗎？\n\n（鎖定後下課期間學生無法送出或修改，待下節課點「開放」即可繼續）`
+        : `🔓 確定要【開放】${classVal} 班（單元 ${unitVal}）正常作答與交卷嗎？`;
+      if (!confirm(confirmMsg)) return;
+
+      const btn = document.getElementById('btnClassLockToggle');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'setClassLock',
+            sheetId: unitVal,
+            studentClass: classVal,
+            isLocked: nextState
+          })
+        });
+        const data = await res.json();
+        if (data && data.status === 'success') {
+          isCurrentClassLocked = Boolean(data.isLocked);
+          updateClassLockButtonUi();
+        } else {
+          alert('⚠️ 切換狀態異常：' + (data?.message || '請確認 GAS 已更新部署至最新版 Code.gs'));
+        }
+      } catch (err) {
+        alert('⚠️ 連線失敗，請確認已將最新版 Code.gs 部署至 Google Apps Script！');
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -971,6 +1058,21 @@
         const data = await res.json();
 
         if (data.status === 'success') {
+          // 🔒 同步本班下課鎖定狀態
+          if (typeof data.isLocked === 'boolean') {
+            isCurrentClassLocked = data.isLocked;
+            updateClassLockButtonUi();
+          }
+
+          // 🟡 同步跨節雲端暫存進度
+          currentDraftMap = new Map();
+          if (Array.isArray(data.drafts)) {
+            data.drafts.forEach(d => {
+              const s = String(d.studentSeat || '').padStart(2, '0');
+              if (s) currentDraftMap.set(s, d);
+            });
+          }
+
           // 🛡️ 智能處理：身分分組、去重、衝突比對
           const processed = processClassRecords(data.records || [], classVal);
           currentSeatDataMap = processed.seatDataMap;
@@ -1166,18 +1268,32 @@
           `;
           card.onclick = () => showConflictDetailModal(seatStr, group);
         } else if (group.activeRecords.length > 0) {
-          // 狀態 3：正常已繳交狀態 (包含同一人多次提交)
-          const rec = group.activeRecords[0]; // 取該生最新一次作答
-          const subCount = group.activeRecords.length;
+          // 狀態 3：正常已繳交狀態 (支援雙軌首交鎖分 vs 訂正歷程顯示)
+          const rec = group.activeRecords[0];
+          const firstSc = (typeof rec.firstScore === 'number') ? rec.firstScore : (rec.score || 0);
+          const latestSc = (typeof rec.latestScore === 'number') ? rec.latestScore : firstSc;
+          const revCount = rec.submitCount || group.activeRecords.length || 1;
+          const hasRevised = revCount > 1;
           card.className = 'seat-card submitted';
           card.querySelector('.seat-name').textContent = rec.studentName || '已交';
           card.querySelector('.seat-status-text').innerHTML = `
-            <span class="seat-score-badge">${rec.score || 100} 分</span>
-            <div style="font-size: 0.72rem; color: #059669; margin-top: 2px;">
-              ${subCount > 1 ? `已交 (${subCount}次) ✅` : '已完成 ✅'}
-            </div>
+            <span class="seat-score-badge">${hasRevised ? `首 ${firstSc} 分` : `${firstSc} 分`}</span>
+            ${hasRevised
+              ? `<div><span class="seat-revision-tag">訂正→${latestSc} (${revCount}次)</span></div>`
+              : `<div style="font-size: 0.72rem; color: #059669; margin-top: 2px;">已完成 ✅</div>`
+            }
           `;
           card.onclick = () => showStudentDetailModal(rec, group);
+        } else if (currentDraftMap.has(seatStr)) {
+          // 狀態 3.5：🟡 已雲端暫存進度（分節課作答中，尚未按正式交卷）
+          const draft = currentDraftMap.get(seatStr);
+          card.className = 'seat-card draft';
+          card.querySelector('.seat-name').textContent = draft.studentName || '暫存中';
+          card.querySelector('.seat-status-text').innerHTML = `
+            <span class="seat-draft-badge">🟡 暫存 ${draft.progressCount || 0}/7 關</span>
+            <div style="font-size: 0.7rem; color: #a16207; margin-top: 2px;">尚未正式交卷</div>
+          `;
+          card.onclick = () => showDraftDetailModal(draft);
         } else {
           // 狀態 4：未繳交
           card.className = 'seat-card missing';
@@ -1440,9 +1556,24 @@
         answersHtml = '<div>原始作答：' + (rec.answers || '無') + '</div>';
       }
 
-      // 若該生有多次提交歷史，展示提交時間軸
+      // 若該生有雙軌訂正歷程或多次提交紀錄，完整展示時間軸（防作弊偷刷一目了然）
       let historyHtml = '';
-      if (group && group.activeRecords && group.activeRecords.length > 1) {
+      if (Array.isArray(rec.revisionHistory) && rec.revisionHistory.length > 0) {
+        const firstSc = typeof rec.firstScore === 'number' ? rec.firstScore : rec.score;
+        const latestSc = typeof rec.latestScore === 'number' ? rec.latestScore : rec.score;
+        historyHtml = `
+          <div style="background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.85rem;">
+            <div style="font-weight: 800; color: #1e40af; font-size: 0.92rem; margin-bottom: 0.35rem;">
+              🔒 雙軌計分歷程（首次鎖定：${firstSc} 分 ｜ 最新訂正：${latestSc} 分 ｜ 共 ${rec.submitCount || rec.revisionHistory.length} 次）
+            </div>
+            ${rec.revisionHistory.map(h => `
+              <div style="font-size: 0.84rem; color: #1d4ed8; padding: 2px 0;">
+                • 第 ${h.attempt} 次：${h.time || '時間未知'} ｜ 得分：<b>${h.score} 分</b> ${h.attempt === 1 ? '（🔒 首次正式成績）' : '（✏️ 訂正紀錄）'}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else if (group && group.activeRecords && group.activeRecords.length > 1) {
         historyHtml = `
           <div style="background: #F0FDF4; border: 1px solid #86EFAC; border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.8rem;">
             <div style="font-weight: 800; color: #166534; font-size: 0.88rem; margin-bottom: 0.3rem;">📜 本座號歷次提交紀錄 (共 ${group.activeRecords.length} 次，系統展示最新一次)：</div>
@@ -1458,7 +1589,7 @@
       document.getElementById('modalDetailBody').innerHTML = `
         ${historyHtml}
         <div style="margin-bottom: 0.8rem; font-weight: 700; color: #10b981;">
-          🎯 初評得分：${rec.score} 分 ｜ 繳交時間：${rec.timestamp || '無'}
+          🎯 系統採計（首次鎖定）得分：${rec.score} 分 ｜ 最近更新時間：${rec.timestamp || '無'}
         </div>
         <div style="margin-bottom: 0.8rem; color: #64748b;">
           組別/模式：${rec.studentGroup} ｜ 明細：${rec.scoreBreakdown || '無'}
@@ -1467,6 +1598,32 @@
         ${answersHtml}
       `;
 
+      document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    // 17.5 🟡 檢視「跨節雲端暫存進度」彈窗（尚未正式交卷，但老師可直接查看學生寫到哪裡與預估分）
+    function showDraftDetailModal(draft) {
+      document.getElementById('modalDetailTitle').textContent = `🟡 ${draft.studentClass} 班 ${draft.studentSeat} 號 ${draft.studentName}（雲端暫存中）`;
+      let draftHtml = '';
+      try {
+        const obj = typeof draft.draftData === 'string' ? JSON.parse(draft.draftData) : (draft.draftData || {});
+        draftHtml = Object.keys(obj).map(k => `
+          <div style="margin-bottom: 0.5rem;">
+            <div style="font-weight: 700; color: #a16207;">欄位 [${k}]：</div>
+            <div style="background: #ffffff; padding: 0.35rem 0.6rem; border-radius: 6px; border: 1px solid #fde68a;">${Array.isArray(obj[k]) ? obj[k].join(', ') : (obj[k] || '（未填）')}</div>
+          </div>
+        `).join('');
+      } catch (e) {
+        draftHtml = '<div>草稿內容讀取失敗</div>';
+      }
+
+      document.getElementById('modalDetailBody').innerHTML = `
+        <div style="background: #fefce8; border: 1.5px solid #facc15; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.85rem; color: #854d0e; font-weight: 700;">
+          🟡 該生已完成 <b>${draft.progressCount || 0} / 7 關</b> 並暫存於雲端，尚未按下「正式交卷」。<br>
+          📊 目前系統預估分：<b>${draft.previewScore || 0} 分</b> ｜ 最後暫存時間：${draft.timestamp || '無'}
+        </div>
+        ${draftHtml}
+      `;
       document.getElementById('studentDetailModal').classList.add('active');
     }
 
