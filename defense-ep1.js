@@ -89,6 +89,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  // 1.5 🛡️ 派卷換班自動清空：掃碼新班級 (?class=705) 與平板殘留班級不同時，立即清空上一班！
+  if (lockedCls) {
+    try {
+      const prev = JSON.parse(localStorage.getItem(STORAGE_KEY_DATA) || "null");
+      if (prev && prev.sClass && prev.sClass !== lockedCls) {
+        localStorage.removeItem(STORAGE_KEY_DATA);
+        localStorage.removeItem(STORAGE_KEY_TIMESTAMP);
+        localStorage.removeItem(STORAGE_KEY_SUBMITTED);
+      }
+    } catch (e) {}
+  }
+
   // 2. 平板車四重防護：超過 40 分鐘（換班上課）自動清空前一位作答紀錄
   checkBioSessionTimeout();
 

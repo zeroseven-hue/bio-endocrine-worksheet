@@ -38,6 +38,22 @@ document.addEventListener("DOMContentLoaded", () => {
     window.history.replaceState({}, document.title, nextUrl);
   }
 
+  // 4.6 🛡️ 派卷換班自動清空：若本節掃碼鎖定班級 (?class=705) 與平板殘留班級 (704) 不同，立刻自動清空上一班！
+  if (lockedClassFromUrl) {
+    try {
+      const prevIndiv = JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "null");
+      const prevGroup = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "null");
+      if (prevIndiv && prevIndiv.class && prevIndiv.class !== lockedClassFromUrl) {
+        localStorage.removeItem(STORAGE_KEY_INDIV);
+        localStorage.removeItem(STORAGE_KEY_SUBMIT_INDIV);
+      }
+      if (prevGroup && prevGroup.class && prevGroup.class !== lockedClassFromUrl) {
+        localStorage.removeItem(STORAGE_KEY_GROUP);
+        localStorage.removeItem(STORAGE_KEY_SUBMIT_GROUP);
+      }
+    } catch (e) {}
+  }
+
   // 4.8 課堂超時 40 分鐘自動清空判定 (專為 10 分鐘推車換班設計)
   checkBioSessionTimeout();
 
