@@ -1093,11 +1093,27 @@ async function sendToGAS(payload, score, stepResults) {
         status.textContent = result.message || "未能儲存，請向老師確認。";
         return;
       }
-      document.getElementById("scoreVal").textContent = result.complete ? result.recordedScore : "—";
-      status.textContent = result.complete ? "✅ 小組報告已收齊，分數已更新。" : "✅ 這次答案已合併，等待其餘任務。";
+      document.getElementById("scoreVal").textContent = (result.recordedScore !== null && result.recordedScore !== undefined) ? result.recordedScore : "—";
       const line = document.getElementById("gasReceiptLine");
-      if (line && result.breakdown && result.breakdown.length) {
-        line.innerHTML = `<div style="color:#059669; font-weight:700;">${result.breakdown.join("、")}</div>`;
+      if (result.complete) {
+        status.textContent = "🎉 小組 9 項任務全數完成！本組得分已登錄。";
+        if (line) {
+          line.innerHTML = `<div style="padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">✅ 本組已全員認領並完成全部 9 項任務！${result.breakdown && result.breakdown.length ? '<br>' + result.breakdown.join("、") : ''}</div>`;
+        }
+      } else {
+        const missTasks = Array.isArray(result.missingTasks) ? result.missingTasks : [];
+        const missMembers = Array.isArray(result.unclaimedMembers) ? result.unclaimedMembers : [];
+        status.textContent = `⚠️ 本組答案已存檔（目前得分 ${result.recordedScore ?? 0} 分），但尚有缺漏未全齊！`;
+        if (line) {
+          line.innerHTML = `
+            <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-weight:700; line-height:1.6;">
+              ⚠️ <strong>請補齊以下缺漏後再按一次「送出本次小組作答」（同組他台平板亦可補交）：</strong><br>
+              ${missTasks.length ? `• <strong>尚缺任務：</strong>${missTasks.join("、")}<br>` : ""}
+              ${missMembers.length ? `• <strong>尚未認領任何題目的組員座號：</strong>${missMembers.join("、")} 號<br>` : ""}
+              ${(!missTasks.length && !missMembers.length) ? "• 請檢查是否尚有未填寫之欄位" : ""}
+            </div>
+          `;
+        }
       }
       localStorage.setItem(STORAGE_KEY_SUBMIT_GROUP, JSON.stringify({ timestamp: payload.timestamp, score: result.recordedScore, target: identity }));
       return;
