@@ -1454,11 +1454,13 @@ function checkBioSessionTimeout() {
 function checkBioStudentIdentityAndStatus() {
   const indivRaw = localStorage.getItem(STORAGE_KEY_INDIV);
   const submittedRaw = localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV);
-  
+  const groupRaw = localStorage.getItem(STORAGE_KEY_GROUP);
+  const groupSubRaw = localStorage.getItem(STORAGE_KEY_SUBMIT_GROUP);
+
   if (submittedRaw) {
     try {
       const sub = JSON.parse(submittedRaw);
-      showBioIdentityModal(sub.target || '先前同學', true);
+      showBioIdentityModal(sub.target || '先前同學', true, false);
       return;
     } catch(e) {}
   }
@@ -1467,13 +1469,33 @@ function checkBioStudentIdentityAndStatus() {
     try {
       const d = JSON.parse(indivRaw);
       if (d.class && d.seat && d.name) {
-        showBioIdentityModal(d.class + ' 班 ' + d.seat + ' 號 ' + d.name, false);
+        showBioIdentityModal(d.class + ' 班 ' + d.seat + ' 號 ' + d.name, false, false);
+        return;
+      }
+    } catch(e) {}
+  }
+
+  // 🧩 同步偵測小組模式殘留舊資料，避免上一班／上一組答案干擾
+  if (groupSubRaw) {
+    try {
+      const sub = JSON.parse(groupSubRaw);
+      showBioIdentityModal(`【小組】${sub.target || '先前小組'}`, true, true);
+      return;
+    } catch(e) {}
+  }
+
+  if (groupRaw) {
+    try {
+      const gd = JSON.parse(groupRaw);
+      if (gd.class && gd.groupNum) {
+        const mStr = Array.isArray(gd.members) && gd.members.length ? `（組員：${gd.members.join('、')}）` : '';
+        showBioIdentityModal(`【小組】${gd.class} 班 第 ${gd.groupNum} 組 ${mStr}`.trim(), false, true);
       }
     } catch(e) {}
   }
 }
 
-function showBioIdentityModal(studentDesc, isSubmitted) {
+function showBioIdentityModal(studentDesc, isSubmitted, isGroup = false) {
   let modal = document.getElementById('bioIdentityModal');
   if (!modal) {
     modal = document.createElement('div');
@@ -1486,21 +1508,21 @@ function showBioIdentityModal(studentDesc, isSubmitted) {
     <div style="background:#fff;border-radius:24px;max-width:500px;width:100%;padding:2rem;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.3);border-top:6px solid #0284c7;">
       <div style="font-size:3rem;margin-bottom:0.4rem;">👋</div>
       <h2 style="font-size:1.4rem;font-weight:900;color:#0f172a;margin-bottom:0.3rem;">請確認作答身分</h2>
-      <p style="color:#64748b;font-size:0.95rem;margin-bottom:1.2rem;">本平板留存上一位同學的作答紀錄：</p>
+      <p style="color:#64748b;font-size:0.95rem;margin-bottom:1.2rem;">${isGroup ? '本平板留存上一組的小組作答紀錄：' : '本平板留存上一位同學的作答紀錄：'}</p>
       
       <div style="background:#f0f9ff;border:2px dashed #38bdf8;border-radius:14px;padding:1.1rem;margin-bottom:1.5rem;">
-        <span style="font-size:1.3rem;font-weight:900;color:#0369a1;">${studentDesc}</span>
+        <span style="font-size:1.25rem;font-weight:900;color:#0369a1;">${studentDesc}</span>
         <div style="font-size:0.85rem;color:#0284c7;margin-top:0.3rem;">
-          ${isSubmitted ? '✅ 該生已成功完成交卷' : '📝 該生尚有填寫中之草稿'}
+          ${isSubmitted ? (isGroup ? '✅ 該組已成功完成交卷' : '✅ 該生已成功完成交卷') : (isGroup ? '📝 該組尚有填寫中之草稿' : '📝 該生尚有填寫中之草稿')}
         </div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:0.75rem;">
         <button type="button" onclick="document.getElementById('bioIdentityModal').remove()" style="padding:0.85rem;background:#0284c7;color:#fff;font-weight:800;border:none;border-radius:12px;font-size:1rem;cursor:pointer;">
-          🙋‍♂️ 我就是該位同學（繼續作答/檢視）
+          ${isGroup ? '🙋‍♂️ 我們就是這一組（繼續作答/檢視）' : '🙋‍♂️ 我就是該位同學（繼續作答/檢視）'}
         </button>
         <button type="button" onclick="startFreshBioQuiz(true)" style="padding:0.85rem;background:#fee2e2;color:#dc2626;font-weight:800;border:1.5px solid #fca5a5;border-radius:12px;font-size:0.95rem;cursor:pointer;">
-          🔄 不是我，我是新同學（清空上一位，開始全新作答）
+          ${isGroup ? '🔄 不是本組（一鍵清空上一組，開始全新作答）' : '🔄 不是我，我是新同學（清空上一位，開始全新作答）'}
         </button>
       </div>
     </div>
