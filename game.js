@@ -1212,7 +1212,60 @@ function handleSubmitGroup() {
 
   score = Math.min(100, score);
 
-  if (!confirm("📋【小組學習單送出核對】\n\n請確認：\n" + cls + " 班 第 " + groupNum + " 組\n出席組員：" + members.join("、") + "\n初評得分：" + score + " 分\n\n確定正式提交小組學習單嗎？")) {
+  // 🔍 檢查 4-2 小組 15 項任務缺漏清單（供送出前提醒與送出後畫面顯示）
+  saveGroupDraft();
+  const groupDetailObj = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "{}");
+  const missingTasks42 = [];
+  const glandsObj = groupDetailObj.glands || {};
+  ["A", "B", "C", "D", "E", "F"].forEach(g => {
+    const item = glandsObj[g] || {};
+    const hasName = String(item.name || "").trim() !== "";
+    const hasHormone = String(item.hormone || "").trim() !== "";
+    if (!hasName && !hasHormone) missingTasks42.push(`任務一-腺體${g}(未填)`);
+    else if (!hasName || !hasHormone) missingTasks42.push(`任務一-腺體${g}(有漏格)`);
+    else if (!String(item.assignee || "").trim()) missingTasks42.push(`任務一-腺體${g}(未選認領組員)`);
+  });
+  const enzObj = groupDetailObj.compareEnzyme || {};
+  const enzFields = ["same", "enz_duct", "hor_duct", "enz_transport", "hor_transport", "enz_func", "hor_func"];
+  const enzFilled = enzFields.filter(f => String(enzObj[f] || "").trim() !== "").length;
+  if (enzFilled === 0) missingTasks42.push("任務二-酵素vs激素表(未填)");
+  else if (enzFilled < enzFields.length) missingTasks42.push("任務二-酵素vs激素表(有漏格)");
+  else if (!String(enzObj.assignee || "").trim()) missingTasks42.push("任務二-酵素vs激素表(未選認領組員)");
+
+  const cmpObj = groupDetailObj.compare || {};
+  const cmpFields = ["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"];
+  const cmpFilled = cmpFields.filter(f => String(cmpObj[f] || "").trim() !== "").length;
+  if (cmpFilled === 0) missingTasks42.push("任務二-內分泌vs神經表(未填)");
+  else if (cmpFilled < cmpFields.length) missingTasks42.push("任務二-內分泌vs神經表(有漏格)");
+  else if (!String(cmpObj.assignee || "").trim()) missingTasks42.push("任務二-內分泌vs神經表(未選認領組員)");
+
+  const moviesObj = groupDetailObj.movies || {};
+  [
+    { label: "任務三-M1侏儒症", fields: ["m1_disease", "m1_cause", "m1_reason"], assignee: "m1_assignee" },
+    { label: "任務三-M2甲狀腺", fields: ["m2_symptoms", "m2_diff"], assignee: "m2_assignee" },
+    { label: "任務三-M3副甲狀腺", fields: ["m3_symptom", "m3_calcium_reason"], assignee: "m3_assignee" },
+    { label: "任務三-M4腎上腺", fields: ["m4_hormone", "m4_location", "m4_responses"], assignee: "m4_assignee" },
+    { label: "任務三-M5糖尿病", fields: ["m5_disease", "m5_reason"], assignee: "m5_assignee" },
+    { label: "任務三-M6胰島素", fields: ["m6_reason_select", "m6_drug"], assignee: "m6_assignee" }
+  ].forEach(m => {
+    const filled = m.fields.filter(f => {
+      const v = moviesObj[f];
+      return Array.isArray(v) ? v.length > 0 : String(v || "").trim() !== "";
+    }).length;
+    if (filled === 0) missingTasks42.push(`${m.label}(未填)`);
+    else if (filled < m.fields.length) missingTasks42.push(`${m.label}(有漏格)`);
+    else if (!String(moviesObj[m.assignee] || "").trim()) missingTasks42.push(`${m.label}(未選認領組員)`);
+  });
+  if (!groupEmpathy) missingTasks42.push("任務三-M7小組宣言(未填)");
+
+  groupDetailObj.complete = missingTasks42.length === 0;
+  groupDetailObj.missingTasks = missingTasks42;
+
+  const confirmMsg = missingTasks42.length > 0
+    ? `⚠️【小組學習單送出前檢查提醒】\n\n班級組別：${cls} 班 第 ${groupNum} 組\n出席組員：${members.join("、")}\n目前得分：${score} 分\n\n尚有以下 ${missingTasks42.length} 個部分未完成：\n• ${missingTasks42.join("\n• ")}\n\n👉 建議先按【取消】補齊後再交；若確定先送出目前進度，請按【確定】。`
+    : `✅【小組學習單送出核對：全數填齊！】\n\n班級組別：${cls} 班 第 ${groupNum} 組\n出席組員：${members.join("、")}\n初評得分：${score} 分\n\n確定正式提交小組學習單嗎？`;
+
+  if (!confirm(confirmMsg)) {
     return;
   }
 
@@ -1228,15 +1281,15 @@ function handleSubmitGroup() {
     score: score,
     scoreBreakdown: breakdownList,
     essay: groupEmpathy || "小組統整模型完成",
-    detailData: JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "{}"),
+    detailData: groupDetailObj,
     timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
   };
 
-  sendToGAS(payload, score);
+  sendToGAS(payload, score, null, { missingTasks: missingTasks42, complete: missingTasks42.length === 0 });
 }
 
 // ==================== 7. 後端 GAS 傳送 ＋ 8 秒降級 ＋ 雙軌防洗分與不露正解診斷 ====================
-function sendToGAS(payload, score, stepResults) {
+function sendToGAS(payload, score, stepResults, groupCheck) {
   const modal = document.getElementById("resultModal");
   const scoreVal = document.getElementById("scoreVal");
   const scoreStatus = document.getElementById("scoreStatus");
@@ -1247,9 +1300,20 @@ function sendToGAS(payload, score, stepResults) {
   const inlineShortcut = document.getElementById(payload.mode === "individual" ? "btnNextStudentInline" : "btnNextGroupInline");
   if (inlineShortcut) inlineShortcut.classList.remove("hidden");
 
-  // 🙈 防抄襲診斷：只提示哪幾關有錯、絕不印出標準答案文字
+  // 🙈 防抄襲診斷：只提示哪幾關有錯、絕不印出標準答案文字；小組模式額外顯示缺漏項目
   let diagHtml = "";
-  if (Array.isArray(stepResults) && stepResults.length > 0) {
+  if (payload.mode === "group" && groupCheck) {
+    if (groupCheck.complete) {
+      diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！小組全部 15 項任務皆已填寫完整！</div>`;
+    } else if (Array.isArray(groupCheck.missingTasks) && groupCheck.missingTasks.length > 0) {
+      diagHtml = `
+        <div style="margin-top:8px; padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-size:0.88rem; line-height:1.55;">
+          <strong>⚠️ 本組目前尚缺以下 ${groupCheck.missingTasks.length} 項（補齊後可再次送出更新）：</strong><br>
+          ${groupCheck.missingTasks.map(t => `• ${t}`).join("<br>")}
+        </div>
+      `;
+    }
+  } else if (Array.isArray(stepResults) && stepResults.length > 0) {
     const wrongSteps = stepResults.filter(r => !r.ok);
     if (wrongSteps.length === 0) {
       diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！全部 7 個影片關卡皆已達標！</div>`;

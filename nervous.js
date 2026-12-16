@@ -975,7 +975,68 @@ function executeFinalSubmitIndividual(cls, seat, name) {
   sendToGAS(payload, score, stepResults);
 }
 
-/** 小組模式提交與防呆驗證 */
+/** 🔍 送出前檢查本台平板的小組 9 項任務缺漏與認領組員狀態 */
+function inspectLocalNervousGroupMissing(detail, members) {
+  const d = detail || {};
+  const centers = d.centers || {};
+  const compare1 = d.compare1 || {};
+  const compare2 = d.compare2 || {};
+  const traffic = d.traffic || {};
+  const memberSet = new Set(members || []);
+  const claimedSeats = new Set();
+
+  const specs = [
+    { id: "A", label: "任務一-中樞A", src: centers.A || {}, fields: ["name", "func", "case"], assigneeKey: "assignee" },
+    { id: "B", label: "任務一-中樞B", src: centers.B || {}, fields: ["name", "func", "case"], assigneeKey: "assignee" },
+    { id: "C", label: "任務一-中樞C", src: centers.C || {}, fields: ["name", "func", "case"], assigneeKey: "assignee" },
+    { id: "D", label: "任務一-中樞D", src: centers.D || {}, fields: ["name", "func", "case"], assigneeKey: "assignee" },
+    { id: "比較表一", label: "任務二-比較表一", src: compare1, fields: ["con_center", "ref_center", "con_path", "ref_path", "con_time", "ref_time", "con_sign", "ref_sign"], assigneeKey: "assignee" },
+    { id: "比較表二", label: "任務二-比較表二", src: compare2, fields: ["pull_center", "pull_order", "pain_center", "pain_order"], assigneeKey: "assignee" },
+    { id: "安全車距", label: "任務三-安全車距", src: traffic, fields: ["t1_dist_calc", "t1_dist_reason"], assigneeKey: "t1_assignee" },
+    { id: "酒駕分析", label: "任務三-酒駕分析", src: traffic, fields: ["t2_alcohol"], assigneeKey: "t2_assignee" },
+    { id: "行動承諾", label: "任務三-行動承諾", src: traffic, fields: ["group_traffic_essay"], assigneeKey: null }
+  ];
+
+  const missingTasks = [];
+  const filledWithoutAssignee = [];
+  let filledAnyCount = 0;
+
+  specs.forEach(sp => {
+    const filledFields = sp.fields.filter(f => {
+      const v = sp.src[f];
+      return Array.isArray(v) ? v.length > 0 : String(v || "").trim() !== "";
+    });
+    const seat = sp.assigneeKey ? String(sp.src[sp.assigneeKey] || "").trim() : "";
+    const validSeat = seat && memberSet.has(seat);
+    if (validSeat) claimedSeats.add(seat);
+
+    if (filledFields.length > 0) {
+      filledAnyCount++;
+      if (sp.assigneeKey && !validSeat) {
+        filledWithoutAssignee.push(sp.label);
+      }
+    }
+
+    if (filledFields.length === 0) {
+      missingTasks.push(`${sp.label}(未填)`);
+    } else if (filledFields.length < sp.fields.length) {
+      missingTasks.push(`${sp.label}(有漏格)`);
+    } else if (sp.assigneeKey && !validSeat) {
+      missingTasks.push(`${sp.label}(未選認領組員)`);
+    }
+  });
+
+  const unclaimedMembers = (members || []).filter(m => !claimedSeats.has(m));
+  return {
+    filledAnyCount,
+    filledWithoutAssignee,
+    missingTasks,
+    unclaimedMembers,
+    complete: missingTasks.length === 0 && unclaimedMembers.length === 0
+  };
+}
+
+/** 小組模式提交與防呆驗證（含送出前缺漏項目逐條提醒） */
 function handleSubmitGroup() {
   if (isUploading) return;
   const cls = document.getElementById("groupClass").value;
@@ -995,6 +1056,49 @@ function handleSubmitGroup() {
     return;
   }
 
+  const detailData = saveGroupDraft();
+  const check = inspectLocalNervousGroupMissing(detailData, members);
+
+  if (check.filledAnyCount === 0) {
+    alert("⚠️ 您目前尚未填寫任何小組任務，請先完成至少一項任務再送出！");
+    return;
+  }
+
+  if (check.filledWithoutAssignee.length > 0) {
+    alert(
+      `⚠️ 以下已填寫的任務尚未選擇「認領組員座號」：\n\n• ${check.filledWithoutAssignee.join("\n• ")}\n\n請先為這些任務選好認領的組員座號，系統才能正確記錄個人分工並計分喔！`
+    );
+    return;
+  }
+
+  // 📋 送出前缺漏項目逐條提醒
+  if (!check.complete) {
+    const lines = [
+      `📋【${cls} 班 第 ${groupNum} 組 送出前檢查提醒】`,
+      `出席組員：${members.join("、")} 號`,
+      ""
+    ];
+    if (check.missingTasks.length > 0) {
+      lines.push(`⚠️ 本台平板尚缺以下項目（共 ${check.missingTasks.length} 項）：`);
+      lines.push(check.missingTasks.map(t => `  • ${t}`).join("\n"));
+    }
+    if (check.unclaimedMembers.length > 0) {
+      lines.push(`\n👤 本台尚未認領題目的組員：${check.unclaimedMembers.join("、")} 號`);
+    }
+    lines.push(
+      "",
+      "💡 說明：",
+      "• 若缺漏的題目是由【同組他台平板】分工填寫，請按【確定】先送出，系統會自動合併全組並告訴您還缺什麼。",
+      "• 若全組共用同一台平板，建議先按【取消】補齊後再交喔！"
+    );
+    if (!confirm(lines.join("\n"))) return;
+  } else {
+    const ok = confirm(
+      `✅【${cls} 班 第 ${groupNum} 組 送出前核對】\n\n出席組員：${members.join("、")} 號\n全部 9 項小組任務與全員認領皆已填齊！\n\n確定正式提交小組學習單嗎？`
+    );
+    if (!ok) return;
+  }
+
   const payload = {
     sheetId: "4-1",
     mode: "group",
@@ -1007,7 +1111,7 @@ function handleSubmitGroup() {
     score: 0,
     scoreBreakdown: [],
     essay: document.getElementById("group_traffic_essay").value.trim(),
-    detailData: saveGroupDraft(),
+    detailData: detailData,
     timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
   };
 

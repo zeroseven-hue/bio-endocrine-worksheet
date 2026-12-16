@@ -486,10 +486,176 @@
     }
 
 
-    /* 隱藏分數切換 */
-    .seat-grid.hide-score .seat-score-badge {
+    /* 隱藏分數切換（同步隱藏個人分數、小組分數與座號卡小組分數） */
+    .seat-grid.hide-score .seat-score-badge,
+    .seat-grid.hide-score .seat-group-score,
+    .group-grid.hide-score .group-score-badge {
       display: none !important;
     }
+
+    /* 🧩 小組即時進度與缺漏雷達面板（4-1 / 4-2 自動顯示） */
+    .group-panel {
+      background: #ffffff;
+      border: 1.5px solid var(--dash-border);
+      border-radius: 14px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
+    }
+    .group-panel.hidden {
+      display: none;
+    }
+    .group-panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px dashed #cbd5e1;
+    }
+    .group-panel-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--dash-text-dark);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .group-summary-pill {
+      font-size: 0.82rem;
+      font-weight: 800;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+    .group-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 1100px) {
+      .group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .group-grid { grid-template-columns: 1fr; }
+    }
+    .group-card {
+      border-radius: 12px;
+      padding: 12px 14px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+    }
+    .group-card.clickable {
+      cursor: pointer;
+    }
+    .group-card.clickable:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+    }
+    .group-card.complete {
+      background: #f0fdf4;
+      border-color: #4ade80;
+    }
+    .group-card.incomplete {
+      background: #fffbeb;
+      border: 2px solid #f59e0b;
+      box-shadow: 0 2px 10px rgba(245, 158, 11, 0.14);
+    }
+    .group-card.empty {
+      background: #f8fafc;
+      border: 1.5px dashed #cbd5e1;
+      opacity: 0.78;
+    }
+    .group-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .group-card-name {
+      font-size: 1rem;
+      font-weight: 900;
+      color: #0f172a;
+    }
+    .group-score-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      font-weight: 900;
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+    .group-card.complete .group-score-badge {
+      background: #dcfce7;
+      color: #15803d;
+    }
+    .group-card.incomplete .group-score-badge {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fcd34d;
+    }
+    .group-members-line {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #475569;
+    }
+    .group-missing-box {
+      font-size: 0.76rem;
+      line-height: 1.45;
+      color: #92400e;
+      background: rgba(254, 243, 199, 0.75);
+      border-radius: 8px;
+      padding: 6px 8px;
+      border-left: 3px solid #f59e0b;
+    }
+    .group-complete-badge {
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #059669;
+    }
+    .seat-group-pill {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      line-height: 1.35;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .seat-group-pill.ok {
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #86efac;
+    }
+    .seat-group-pill.warn {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fbbf24;
+    }
+    body.dark-mode .group-panel {
+      background: #1e293b;
+      border-color: #334155;
+    }
+    body.dark-mode .group-panel-title { color: #f1f5f9; }
+    body.dark-mode .group-card.empty { background: #0f172a; border-color: #334155; color: #94a3b8; }
+    body.dark-mode .group-card.complete { background: #052e16; border-color: #22c55e; }
+    body.dark-mode .group-card.incomplete { background: #451a03; border-color: #f59e0b; }
+    body.dark-mode .group-card-name { color: #f8fafc; }
+    body.dark-mode .group-members-line { color: #cbd5e1; }
+    body.dark-mode .group-missing-box { background: rgba(120, 53, 15, 0.6); color: #fde68a; }
 
     /* Modal 彈窗樣式 */
     .modal-overlay {
@@ -776,6 +942,23 @@
       </div>
     </div>
 
+    <!-- 🧩 小組即時進度與缺漏雷達面板（切換至 4-1／4-2 自動顯示） -->
+    <div id="groupProgressPanel" class="group-panel hidden">
+      <div class="group-panel-header">
+        <div class="group-panel-title">
+          <span>🧩 小組即時進度與缺漏雷達（第 1～8 組）</span>
+          <span id="groupSummaryPill" class="group-summary-pill">已交 0 組｜全齊 0 組</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <small style="color: var(--text-muted); font-size: 0.82rem;">點擊任一組卡片可查看逐題作答與缺漏明細</small>
+          <button type="button" class="btn-action-amber" style="padding: 0.45rem 0.9rem; font-size: 0.86rem;" onclick="copyMissingGroupsToClipboard(this)">
+            📋 複製未完成小組通報
+          </button>
+        </div>
+      </div>
+      <div id="groupGrid" class="group-grid"></div>
+    </div>
+
     <!-- 主資訊區：左側 Top 5，右側 35 人卡片網格 -->
     <div class="dashboard-main-grid">
       
@@ -856,7 +1039,9 @@
 
     let currentLiveRecords = [];
     let currentSeatDataMap = new Map();
-    let currentDraftMap = new Map(); // 跨節雲端暫存進度 (seat -> draft)
+    let currentGroupMap = new Map();     // groupNum ("1".."8") -> groupRecord
+    let currentSeatGroupMap = new Map(); // seatStr ("01".."35") -> [groupRecord, ...]
+    let currentDraftMap = new Map();     // 跨節雲端暫存進度 (seat -> draft)
     let isCurrentClassLocked = false;
     let absentSeatsSet = new Set();
     let currentNervousCohort = "";
@@ -894,11 +1079,14 @@
     function toggleScoreVisibility() {
       isScoreHidden = !isScoreHidden;
       const seatMatrix = document.getElementById('seatGrid');
+      const groupGrid = document.getElementById('groupGrid');
       if (isScoreHidden) {
         seatMatrix.classList.add('hide-score');
+        if (groupGrid) groupGrid.classList.add('hide-score');
         document.getElementById('scoreToggleText').textContent = '顯示分數';
       } else {
         seatMatrix.classList.remove('hide-score');
+        if (groupGrid) groupGrid.classList.remove('hide-score');
         document.getElementById('scoreToggleText').textContent = '隱藏分數';
       }
     }
@@ -1070,6 +1258,24 @@
             data.drafts.forEach(d => {
               const s = String(d.studentSeat || '').padStart(2, '0');
               if (s) currentDraftMap.set(s, d);
+            });
+          }
+
+          // 🧩 同步小組即時成績與缺漏明細（4-1 / 4-2）
+          currentGroupMap = new Map();
+          currentSeatGroupMap = new Map();
+          if (Array.isArray(data.groupRecords)) {
+            data.groupRecords.forEach(g => {
+              const gNum = String(g.groupNum || '').replace(/^0+/, '').trim();
+              if (!gNum) return;
+              currentGroupMap.set(gNum, g);
+              const membersArr = Array.isArray(g.members) ? g.members : [];
+              membersArr.forEach(m => {
+                const s = String(m || '').padStart(2, '0');
+                if (!s) return;
+                if (!currentSeatGroupMap.has(s)) currentSeatGroupMap.set(s, []);
+                currentSeatGroupMap.get(s).push(g);
+              });
             });
           }
 
@@ -1302,10 +1508,218 @@
           card.querySelector('.seat-name').textContent = '未交';
           card.querySelector('.seat-status-text').textContent = '作答中 💪';
         }
+
+        // 🧩 4-1 / 4-2 同步於個人座號卡下方顯示該生所屬小組分數與缺漏狀態
+        const curUnitForPill = document.getElementById('selectUnit')?.value || '';
+        if ((curUnitForPill === '4-1' || curUnitForPill === '4-2') && !absentSeatsSet.has(seatStr)) {
+          const gList = currentSeatGroupMap.get(seatStr);
+          if (gList && gList.length > 0) {
+            const gRec = gList[0];
+            const missCount = (gRec.missingTasks || []).length + (gRec.unclaimedMembers || []).length;
+            const isComplete = !!gRec.complete;
+            const pill = document.createElement('div');
+            pill.className = `seat-group-pill ${isComplete ? 'ok' : 'warn'}`;
+            pill.title = isComplete
+              ? `第 ${gRec.groupNum} 組已完成全部任務（${gRec.score}分）`
+              : `第 ${gRec.groupNum} 組尚有缺漏：${(gRec.missingTasks || []).join('、')}${(gRec.unclaimedMembers || []).length ? '｜未認領：' + gRec.unclaimedMembers.join(',') : ''}`;
+            pill.innerHTML = `第${gRec.groupNum}組<span class="seat-group-score">·${gRec.score ?? 0}分</span> ${isComplete ? '✅' : `⚠️缺${Math.max(1, missCount)}項`}`;
+            card.querySelector('.seat-status-text').appendChild(pill);
+          }
+        }
       }
 
+      renderGroupProgressPanel();
       updateDashboardStats();
       renderLeaderboard();
+    }
+
+    // 9.5 🧩 繪製小組即時進度與缺漏雷達（第 1~8 組卡片）
+    function renderGroupProgressPanel() {
+      const panel = document.getElementById('groupProgressPanel');
+      const grid = document.getElementById('groupGrid');
+      const pill = document.getElementById('groupSummaryPill');
+      if (!panel || !grid) return;
+
+      const unitVal = document.getElementById('selectUnit')?.value || '';
+      if (unitVal !== '4-1' && unitVal !== '4-2') {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+      if (isScoreHidden) grid.classList.add('hide-score');
+      else grid.classList.remove('hide-score');
+
+      let submittedGroups = 0;
+      let completeGroups = 0;
+      let incompleteGroups = 0;
+
+      const cardsHtml = [];
+      for (let g = 1; g <= 8; g++) {
+        const gKey = String(g);
+        const rec = currentGroupMap.get(gKey);
+        if (!rec) {
+          cardsHtml.push(`
+            <div class="group-card empty">
+              <div class="group-card-top">
+                <span class="group-card-name">第 ${g} 組</span>
+                <span style="font-size: 0.78rem; color: #94a3b8; font-weight: 700;">尚未提交</span>
+              </div>
+              <div class="group-members-line" style="color:#94a3b8;">等待組員分工送出...</div>
+            </div>
+          `);
+          continue;
+        }
+
+        submittedGroups++;
+        const isComplete = !!rec.complete;
+        if (isComplete) completeGroups++;
+        else incompleteGroups++;
+
+        const membersText = (rec.members || []).length ? rec.members.join('、') + ' 號' : '未填組員';
+        const missingTasks = Array.isArray(rec.missingTasks) ? rec.missingTasks : [];
+        const unclaimed = Array.isArray(rec.unclaimedMembers) ? rec.unclaimedMembers : [];
+
+        let bodyHtml = '';
+        if (isComplete) {
+          bodyHtml = `<div class="group-complete-badge">✅ 全部任務已填齊・全員已認領</div>`;
+        } else {
+          const previewTasks = missingTasks.slice(0, 3);
+          const moreCount = missingTasks.length - previewTasks.length;
+          const parts = [];
+          if (previewTasks.length > 0) {
+            parts.push(`<div><strong>⚠️ 尚缺：</strong>${previewTasks.join('、')}${moreCount > 0 ? ` …等共 ${missingTasks.length} 項` : ''}</div>`);
+          }
+          if (unclaimed.length > 0) {
+            parts.push(`<div><strong>👤 未認領：</strong>${unclaimed.join('、')} 號</div>`);
+          }
+          if (parts.length === 0) {
+            parts.push(`<div>⚠️ 尚有未填寫之欄位，點擊查看明細</div>`);
+          }
+          bodyHtml = `<div class="group-missing-box">${parts.join('')}</div>`;
+        }
+
+        cardsHtml.push(`
+          <div class="group-card clickable ${isComplete ? 'complete' : 'incomplete'}" onclick="showGroupDetailModal('${gKey}')">
+            <div class="group-card-top">
+              <span class="group-card-name">第 ${g} 組 ${isComplete ? '🟢' : '🟠'}</span>
+              <span class="group-score-badge">${rec.score ?? 0} 分</span>
+            </div>
+            <div class="group-members-line">👥 ${membersText}</div>
+            ${bodyHtml}
+          </div>
+        `);
+      }
+
+      grid.innerHTML = cardsHtml.join('');
+      if (pill) {
+        pill.textContent = `已交 ${submittedGroups} 組｜🟢 全齊 ${completeGroups} 組${incompleteGroups > 0 ? `｜🟠 缺漏 ${incompleteGroups} 組` : ''}`;
+      }
+    }
+
+    // 9.6 🔍 點擊小組卡片：顯示該組逐題分工與缺漏詳情彈窗
+    function showGroupDetailModal(gKey) {
+      const rec = currentGroupMap.get(String(gKey));
+      if (!rec) return;
+      const classVal = document.getElementById('selectClass')?.value || rec.studentClass || '';
+      const unitVal = document.getElementById('selectUnit')?.value || '';
+      const isComplete = !!rec.complete;
+      const missingTasks = Array.isArray(rec.missingTasks) ? rec.missingTasks : [];
+      const unclaimed = Array.isArray(rec.unclaimedMembers) ? rec.unclaimedMembers : [];
+
+      document.getElementById('modalDetailTitle').innerHTML =
+        `🧩 ${classVal} 班 第 ${gKey} 組 小組作答與缺漏詳情 ${isComplete ? '<span style="color:#059669;">(✅ 全齊)</span>' : '<span style="color:#d97706;">(⚠️ 有缺漏)</span>'}`;
+
+      let statusBanner = isComplete
+        ? `<div style="background:#ecfdf5; border:1.5px solid #86efac; border-radius:10px; padding:0.75rem 0.9rem; margin-bottom:0.85rem; color:#065f46; font-weight:700;">
+             ✅ 本組所有任務皆已完成，全員（${(rec.members || []).join('、')} 號）均已認領分工！<br>
+             🎯 小組目前得分：<b>${rec.score ?? 0} 分</b>
+           </div>`
+        : `<div style="background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px; padding:0.8rem 0.95rem; margin-bottom:0.85rem; color:#92400e; font-weight:700; line-height:1.6;">
+             🎯 目前實得分數：<b>${rec.score ?? 0} 分</b>（已照實計分，補齊缺漏後分數會即時更新）<br>
+             ${missingTasks.length ? `⚠️ <strong>尚缺任務（${missingTasks.length} 項）：</strong>${missingTasks.join('、')}<br>` : ''}
+             ${unclaimed.length ? `👤 <strong>尚未認領任何題目的組員：</strong>${unclaimed.join('、')} 號` : ''}
+           </div>`;
+
+      let taskTableHtml = '';
+      if (unitVal === '4-1') {
+        const taskDefs = [
+          { id: 'A', label: '任務一：中樞 A（大腦）' },
+          { id: 'B', label: '任務一：中樞 B（小腦）' },
+          { id: 'C', label: '任務一：中樞 C（腦幹）' },
+          { id: 'D', label: '任務一：中樞 D（脊髓）' },
+          { id: '比較表一', label: '任務二：比較表一（意識 vs 反射）' },
+          { id: '比較表二', label: '任務二：比較表二（縮手與痛覺順序）' },
+          { id: '安全車距', label: '任務三：情境一 安全車距計算與說明' },
+          { id: '酒駕分析', label: '任務三：情境二 酒駕神經影響分析' },
+          { id: '行動承諾', label: '任務三：情境三 防禦性駕駛行動承諾' }
+        ];
+        const tasksObj = rec.tasks || {};
+        taskTableHtml = taskDefs.map(def => {
+          const t = tasksObj[def.id];
+          const isOk = t && t.complete && (def.id === '行動承諾' || t.seat);
+          const seatLabel = def.id === '行動承諾' ? '全組共同' : (t && t.seat ? `${t.seat} 號` : '未選認領');
+          const statusTag = !t ? '❌ 未填' : (!t.complete ? '⚠️ 有漏格' : (def.id !== '行動承諾' && !t.seat ? '⚠️ 未選認領' : '✅ 已完成'));
+          const ansText = t && t.answers
+            ? Object.values(t.answers).map(v => Array.isArray(v) ? v.join('、') : v).join(' ｜ ')
+            : '（尚未填寫）';
+          return `
+            <div style="background:#ffffff; border:1px solid ${isOk ? '#bbf7d0' : '#fcd34d'}; border-left:4px solid ${isOk ? '#10b981' : '#f59e0b'}; border-radius:8px; padding:0.55rem 0.75rem; margin-bottom:0.5rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:800; font-size:0.88rem; color:#0f172a;">
+                <span>${def.label}</span>
+                <span style="font-size:0.8rem; color:${isOk ? '#059669' : '#d97706'};">認領：${seatLabel} ｜ ${statusTag}</span>
+              </div>
+              <div style="font-size:0.82rem; color:#475569; margin-top:4px; word-break:break-word;">${ansText}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        const d = rec.detail || {};
+        taskTableHtml = `
+          <div style="font-size:0.85rem; color:#334155; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:0.75rem; white-space:pre-wrap; word-break:break-word;">
+            <strong>評分明細：</strong>${rec.scoreBreakdown || '無'}
+          </div>
+        `;
+      }
+
+      document.getElementById('modalDetailBody').innerHTML = `
+        ${statusBanner}
+        <div style="margin-bottom:0.65rem; font-size:0.85rem; color:#64748b;">
+          👥 出席組員：<b>${(rec.members || []).join('、') || '無'} 號</b> ｜ 最後更新：${rec.timestamp || '無'}
+        </div>
+        ${taskTableHtml}
+      `;
+      document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    // 9.7 📋 一鍵複製「未完成小組通報」
+    function copyMissingGroupsToClipboard(btnEl) {
+      const classVal = document.getElementById('selectClass').value;
+      const unitVal = document.getElementById('selectUnit').value;
+      const incompleteLines = [];
+      const notSubmittedGroups = [];
+
+      for (let g = 1; g <= 8; g++) {
+        const rec = currentGroupMap.get(String(g));
+        if (!rec) {
+          notSubmittedGroups.push(`第${g}組`);
+        } else if (!rec.complete) {
+          const parts = [];
+          if ((rec.missingTasks || []).length) parts.push(`缺：${rec.missingTasks.join('、')}`);
+          if ((rec.unclaimedMembers || []).length) parts.push(`未認領：${rec.unclaimedMembers.join('、')}號`);
+          incompleteLines.push(`• 第 ${g} 組（${(rec.members || []).join(',')}號｜目前 ${rec.score ?? 0}分）：${parts.join('；') || '尚有漏格'}`);
+        }
+      }
+
+      let text = `📢 ${classVal} 班【國中生物】單元 ${unitVal} 小組進度通報\n`;
+      if (incompleteLines.length > 0) {
+        text += `\n🟠 尚有缺漏組別：\n${incompleteLines.join('\n')}\n`;
+      } else {
+        text += `\n🟢 已提交組別皆全數填齊！\n`;
+      }
+      if (notSubmittedGroups.length > 0) {
+        text += `\n⬜ 尚未提交組別：${notSubmittedGroups.join('、')}`;
+      }
+      copyToClipboard(text, btnEl);
     }
 
     // 10. 更新頂部參與率進度條
