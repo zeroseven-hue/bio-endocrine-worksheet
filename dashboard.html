@@ -1672,8 +1672,85 @@
             </div>
           `;
         }).join('');
-      } else {
+      } else if (unitVal === '4-2') {
         const d = rec.detail || {};
+        const glands = d.glands || {};
+        const enz = d.compareEnzyme || {};
+        const cmp = d.compare || {};
+        const mv = d.movies || {};
+        const rows42 = [];
+
+        ["A", "B", "C", "D", "E", "F"].forEach(g => {
+          const item = glands[g] || {};
+          const vals = [item.name, item.hormone, item.disease].filter(Boolean);
+          const ok = Boolean(item.name && item.hormone && item.assignee);
+          rows42.push({
+            label: `任務一：腺體座標 ${g}`,
+            seat: item.assignee ? `${item.assignee} 號` : '未選認領',
+            status: !vals.length ? '❌ 未填' : (!item.name || !item.hormone ? '⚠️ 有漏格' : (!item.assignee ? '⚠️ 未選認領' : '✅ 已完成')),
+            ok,
+            ans: vals.length ? vals.join(' ｜ ') : '（尚未填寫）'
+          });
+        });
+
+        const enzFields = ["same", "enz_duct", "hor_duct", "enz_transport", "hor_transport", "enz_func", "hor_func"];
+        const enzVals = enzFields.map(f => enz[f]).filter(Boolean);
+        rows42.push({
+          label: '任務二：酵素 vs 激素比較表',
+          seat: enz.assignee ? `${enz.assignee} 號` : '未選認領',
+          status: !enzVals.length ? '❌ 未填' : (enzVals.length < enzFields.length ? '⚠️ 有漏格' : (!enz.assignee ? '⚠️ 未選認領' : '✅ 已完成')),
+          ok: enzVals.length === enzFields.length && Boolean(enz.assignee),
+          ans: enzVals.length ? enzVals.join(' ｜ ') : '（尚未填寫）'
+        });
+
+        const cmpFields = ["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"];
+        const cmpVals = cmpFields.map(f => cmp[f]).filter(Boolean);
+        rows42.push({
+          label: '任務二：內分泌 vs 神經系統比較表',
+          seat: cmp.assignee ? `${cmp.assignee} 號` : '未選認領',
+          status: !cmpVals.length ? '❌ 未填' : (cmpVals.length < cmpFields.length ? '⚠️ 有漏格' : (!cmp.assignee ? '⚠️ 未選認領' : '✅ 已完成')),
+          ok: cmpVals.length === cmpFields.length && Boolean(cmp.assignee),
+          ans: cmpVals.length ? cmpVals.join(' ｜ ') : '（尚未填寫）'
+        });
+
+        [
+          { label: '任務三：M1 侏儒症辨析', fields: ['m1_disease', 'm1_cause', 'm1_reason'], ak: 'm1_assignee' },
+          { label: '任務三：M2 甲狀腺低下與亢進', fields: ['m2_symptoms', 'm2_diff'], ak: 'm2_assignee' },
+          { label: '任務三：M3 副甲狀腺與血鈣', fields: ['m3_symptom', 'm3_calcium_reason'], ak: 'm3_assignee' },
+          { label: '任務三：M4 腎上腺緊急應變', fields: ['m4_hormone', 'm4_location', 'm4_responses'], ak: 'm4_assignee' },
+          { label: '任務三：M5 糖尿病末梢循環', fields: ['m5_disease', 'm5_reason'], ak: 'm5_assignee' },
+          { label: '任務三：M6 胰島素治療', fields: ['m6_reason_select', 'm6_drug'], ak: 'm6_assignee' }
+        ].forEach(m => {
+          const filledVals = m.fields.map(f => Array.isArray(mv[f]) ? mv[f].join('、') : String(mv[f] || '').trim()).filter(Boolean);
+          const seat = mv[m.ak];
+          rows42.push({
+            label: m.label,
+            seat: seat ? `${seat} 號` : '未選認領',
+            status: !filledVals.length ? '❌ 未填' : (filledVals.length < m.fields.length ? '⚠️ 有漏格' : (!seat ? '⚠️ 未選認領' : '✅ 已完成')),
+            ok: filledVals.length === m.fields.length && Boolean(seat),
+            ans: filledVals.length ? filledVals.join(' ｜ ') : '（尚未填寫）'
+          });
+        });
+
+        const essay42 = String(mv.group_empathy_essay || d.group_empathy_essay || '').trim();
+        rows42.push({
+          label: '任務三：M7 小組情意素養宣言',
+          seat: '全組共同',
+          status: essay42 ? '✅ 已完成' : '❌ 未填',
+          ok: Boolean(essay42),
+          ans: essay42 || '（尚未填寫）'
+        });
+
+        taskTableHtml = rows42.map(r => `
+          <div style="background:#ffffff; border:1px solid ${r.ok ? '#bbf7d0' : '#fcd34d'}; border-left:4px solid ${r.ok ? '#10b981' : '#f59e0b'}; border-radius:8px; padding:0.55rem 0.75rem; margin-bottom:0.5rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:800; font-size:0.88rem; color:#0f172a;">
+              <span>${r.label}</span>
+              <span style="font-size:0.8rem; color:${r.ok ? '#059669' : '#d97706'};">認領：${r.seat} ｜ ${r.status}</span>
+            </div>
+            <div style="font-size:0.82rem; color:#475569; margin-top:4px; word-break:break-word;">${r.ans}</div>
+          </div>
+        `).join('');
+      } else {
         taskTableHtml = `
           <div style="font-size:0.85rem; color:#334155; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; padding:0.75rem; white-space:pre-wrap; word-break:break-word;">
             <strong>評分明細：</strong>${rec.scoreBreakdown || '無'}
