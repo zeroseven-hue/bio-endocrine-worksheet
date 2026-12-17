@@ -1509,11 +1509,21 @@
           card.querySelector('.seat-status-text').textContent = '作答中 💪';
         }
 
-        // 🧩 4-1 / 4-2 同步於個人座號卡下方顯示該生所屬小組分數與缺漏狀態
+        // 🧩 4-1 / 4-2 同步於個人座號卡下方顯示該生所屬小組分數與缺漏狀態（若誤交重複兩組立即警示）
         const curUnitForPill = document.getElementById('selectUnit')?.value || '';
         if ((curUnitForPill === '4-1' || curUnitForPill === '4-2') && !absentSeatsSet.has(seatStr)) {
           const gList = currentSeatGroupMap.get(seatStr);
-          if (gList && gList.length > 0) {
+          if (gList && gList.length > 1) {
+            const dupNums = gList.map(x => x.groupNum).join('/');
+            const pill = document.createElement('div');
+            pill.className = 'seat-group-pill warn';
+            pill.style.background = '#fee2e2';
+            pill.style.color = '#991b1b';
+            pill.style.borderColor = '#f87171';
+            pill.title = `該生同時出現在第 ${dupNums} 組！請點選上方小組卡片搬移或刪除誤交紀錄`;
+            pill.textContent = `⚠️組別重複(${dupNums})`;
+            card.querySelector('.seat-status-text').appendChild(pill);
+          } else if (gList && gList.length === 1) {
             const gRec = gList[0];
             const missCount = (gRec.missingTasks || []).length + (gRec.unclaimedMembers || []).length;
             const isComplete = !!gRec.complete;
@@ -1758,14 +1768,105 @@
         `;
       }
 
+      const targetOptionsHtml = [1, 2, 3, 4, 5, 6, 7, 8]
+        .filter(n => String(n) !== String(gKey))
+        .map(n => `<option value="${n}">第 ${n} 組${currentGroupMap.has(String(n)) ? '（已有資料）' : '（空位）'}</option>`)
+        .join('');
+
+      const teacherActionBarHtml = `
+        <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:10px; padding:0.75rem 0.9rem; margin-bottom:0.85rem;">
+          <div style="font-weight:800; font-size:0.86rem; color:#334155; margin-bottom:0.5rem;">🛠️ 教師誤交組別一鍵裁決（免翻隱藏試算表，立即釋放被佔名額）</div>
+          <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+            <select id="selectMoveGroupTarget" style="padding:0.42rem 0.65rem; border-radius:8px; border:1.5px solid #94a3b8; font-size:0.85rem; font-weight:700;">
+              ${targetOptionsHtml}
+            </select>
+            <button type="button" onclick="reassignGroupFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.45rem 0.85rem; border:none; border-radius:8px; background:#2563eb; color:#fff; font-weight:800; font-size:0.84rem; cursor:pointer;">
+              🔄 搬移至該組
+            </button>
+            <button type="button" onclick="deleteGroupFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.45rem 0.85rem; border:1.5px solid #fca5a5; border-radius:8px; background:#fee2e2; color:#dc2626; font-weight:800; font-size:0.84rem; cursor:pointer; margin-left:auto;">
+              🗑️ 刪除此誤交組別
+            </button>
+          </div>
+        </div>
+      `;
+
       document.getElementById('modalDetailBody').innerHTML = `
         ${statusBanner}
+        ${teacherActionBarHtml}
         <div style="margin-bottom:0.65rem; font-size:0.85rem; color:#64748b;">
           👥 出席組員：<b>${(rec.members || []).join('、') || '無'} 號</b> ｜ 最後更新：${rec.timestamp || '無'}
         </div>
         ${taskTableHtml}
       `;
       document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    // 9.6B 🔄 教師一鍵搬移誤選組別至正確組別
+    async function reassignGroupFromDashboard(classVal, unitVal, oldGroupNum, btnEl) {
+      const sel = document.getElementById('selectMoveGroupTarget');
+      const newGroupNum = sel ? sel.value : '';
+      if (!newGroupNum) return;
+      if (!confirm(`確定要將【${classVal} 班 第 ${oldGroupNum} 組】整組紀錄搬移至【第 ${newGroupNum} 組】嗎？\n\n搬移後原第 ${oldGroupNum} 組名額將立即釋放給真正的組別！`)) return;
+
+      const origText = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ 搬移中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'reassignGroup',
+            sheetId: unitVal,
+            studentClass: classVal,
+            oldGroupNum: oldGroupNum,
+            newGroupNum: newGroupNum
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '搬移完成！');
+        if (data.status === 'success') {
+          document.getElementById('studentDetailModal').classList.remove('active');
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 搬移失敗，請確認網路連線後重試。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
+    }
+
+    // 9.6C 🗑️ 教師一鍵刪除誤交小組紀錄（立即釋放被佔組別名額）
+    async function deleteGroupFromDashboard(classVal, unitVal, groupNum, btnEl) {
+      if (!confirm(`⚠️ 確定要永久刪除【${classVal} 班 第 ${groupNum} 組】這筆小組作答紀錄嗎？\n\n（刪除後第 ${groupNum} 組名額會立刻釋放，並自動重算教師總表）`)) return;
+
+      const origText = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ 刪除中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'deleteGroup',
+            sheetId: unitVal,
+            studentClass: classVal,
+            groupNum: groupNum
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '已刪除！');
+        if (data.status === 'success') {
+          document.getElementById('studentDetailModal').classList.remove('active');
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 刪除失敗，請確認網路連線後重試。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
     }
 
     // 9.7 📋 一鍵複製「未完成小組通報」

@@ -170,6 +170,7 @@ function renderGroupMemberSlots(count) {
     sel.addEventListener("change", () => {
       syncAssigneeDropdowns();
       triggerAutoSave();
+      checkCloudGroupRosterAndWarn(false);
     });
 
     slot.appendChild(tag);
@@ -250,7 +251,12 @@ function bindModeSwitching() {
     document.getElementById("cloudDraftBar")?.classList.add("hidden");
     identityTitle.textContent = "小組學習單 ｜ 彈性分組與組員設定";
     showToast("已切換至【小組學習單】模式");
+    checkCloudGroupRosterAndWarn(true);
   });
+
+  // 監聽小組班級與組別切換，即時向雲端查核名單與衝突
+  document.getElementById("groupClass")?.addEventListener("change", () => checkCloudGroupRosterAndWarn(true));
+  document.getElementById("groupNum")?.addEventListener("change", () => checkCloudGroupRosterAndWarn(false));
 
   // 記憶 F5 重新載入前的模式狀態
   const savedMode = localStorage.getItem("BIO_ACTIVE_MODE");
@@ -1261,31 +1267,187 @@ function handleSubmitGroup() {
   groupDetailObj.complete = missingTasks42.length === 0;
   groupDetailObj.missingTasks = missingTasks42;
 
-  const confirmMsg = missingTasks42.length > 0
-    ? `⚠️【小組學習單送出前檢查提醒】\n\n班級組別：${cls} 班 第 ${groupNum} 組\n出席組員：${members.join("、")}\n目前得分：${score} 分\n\n尚有以下 ${missingTasks42.length} 個部分未完成：\n• ${missingTasks42.join("\n• ")}\n\n👉 建議先按【取消】補齊後再交；若確定先送出目前進度，請按【確定】。`
-    : `✅【小組學習單送出核對：全數填齊！】\n\n班級組別：${cls} 班 第 ${groupNum} 組\n出席組員：${members.join("、")}\n初評得分：${score} 分\n\n確定正式提交小組學習單嗎？`;
+  const doFinalGroupSubmit42 = () => {
+    const payload = {
+      sheetId: "4-2",
+      mode: "group",
+      class: cls,
+      studentClass: cls,
+      seatOrGroup: groupNum,
+      studentSeat: groupNum,
+      nameOrMembers: members.join(", "),
+      studentName: members.join("、"),
+      score: score,
+      scoreBreakdown: breakdownList,
+      essay: groupEmpathy || "小組統整模型完成",
+      detailData: groupDetailObj,
+      timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+    };
+    sendToGAS(payload, score, null, { missingTasks: missingTasks42, complete: missingTasks42.length === 0 });
+  };
 
-  if (!confirm(confirmMsg)) {
+  openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks42, doFinalGroupSubmit42);
+}
+
+/** 🧩 4-2 高對比小組送出前確認視窗（確認班級、第幾組、組員與缺漏明細） */
+function openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks, onConfirmed) {
+  const modal = document.getElementById("groupIdentityConfirmModal");
+  if (!modal) {
+    if (confirm(`請確認：${cls} 班 第 ${groupNum} 組（組員：${members.join("、")}），確定送出嗎？`)) onConfirmed();
+    return;
+  }
+  document.getElementById("confirmGroupClassDisplay").textContent = cls;
+  document.getElementById("confirmGroupNumDisplay").textContent = groupNum;
+  document.getElementById("confirmGroupMembersDisplay").textContent = members.join("、") + " 號";
+
+  const box = document.getElementById("confirmGroupCheckBox");
+  if (missingTasks.length === 0) {
+    box.innerHTML = `<div style="padding:10px 12px; background:#ecfdf5; border:1.5px solid #86efac; border-radius:10px; color:#065f46; font-weight:700;">🌟 本組全部 15 項任務皆已填寫完整且全員皆有認領！</div>`;
+  } else {
+    box.innerHTML = `
+      <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px; color:#92400e;">
+        <div style="font-weight:800; margin-bottom:4px;">⚠️ 目前尚有以下 ${missingTasks.length} 個部分未完成：</div>
+        <div>• ${missingTasks.join("<br>• ")}</div>
+        <div style="margin-top:6px; font-size:0.82rem; color:#78350f;">👉 建議按「回去補題」補齊後再交；若確定先送出目前進度，請按確認送出。</div>
+      </div>
+    `;
+  }
+
+  const btnSubmit = document.getElementById("btnGroupConfirmSubmit");
+  btnSubmit.textContent = `✅ 確認是第 ${groupNum} 組，正式送出`;
+  modal.style.display = "flex";
+
+  document.getElementById("btnGroupConfirmModify").onclick = () => {
+    modal.style.display = "none";
+    document.getElementById("identityCard")?.scrollIntoView({ behavior: "smooth" });
+  };
+  btnSubmit.onclick = () => {
+    modal.style.display = "none";
+    onConfirmed();
+  };
+}
+
+// ==================== 6.5 🌐 跨平板即時雲端小組名單偵測（4-2 自動帶入組員＋偵測是否已在別組） ====================
+let cloudRosterCache42 = { cls: "", fetchedAt: 0, groups: [] };
+
+async function fetchCloudGroupRoster42(cls, forceRefresh = false) {
+  if (!cls || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return [];
+  const now = Date.now();
+  if (!forceRefresh && cloudRosterCache42.cls === cls && now - cloudRosterCache42.fetchedAt < 6000) {
+    return cloudRosterCache42.groups;
+  }
+  try {
+    const res = await fetch(`${GAS_URL}?action=getGroupRoster&sheetId=4-2&studentClass=${encodeURIComponent(cls)}`);
+    const data = await res.json();
+    if (data && data.status === "success" && Array.isArray(data.groups)) {
+      cloudRosterCache42 = { cls, fetchedAt: Date.now(), groups: data.groups };
+      return data.groups;
+    }
+  } catch (e) {}
+  return cloudRosterCache42.cls === cls ? cloudRosterCache42.groups : [];
+}
+
+function applyCloudGroupToForm42(targetGroupNum, membersList) {
+  const gNumEl = document.getElementById("groupNum");
+  const gSizeEl = document.getElementById("groupSize");
+  if (gNumEl && targetGroupNum) gNumEl.value = String(targetGroupNum);
+  const validCount = Math.min(6, Math.max(3, membersList.length));
+  if (gSizeEl) {
+    gSizeEl.value = String(validCount);
+    renderGroupMemberSlots(validCount);
+  }
+  const selects = document.querySelectorAll(".member-seat-select");
+  membersList.forEach((m, idx) => {
+    if (selects[idx]) selects[idx].value = m;
+  });
+  syncAssigneeDropdowns();
+  triggerAutoSave();
+  showToast(`✅ 已切換至第 ${targetGroupNum} 組並自動帶入全組座號！`);
+  checkCloudGroupRosterAndWarn(false);
+}
+
+async function checkCloudGroupRosterAndWarn(forceRefresh = false) {
+  const banner = document.getElementById("groupCloudRosterBanner");
+  if (!banner || currentMode !== "group") return;
+  const cls = document.getElementById("groupClass")?.value || "";
+  const selectedGroup = document.getElementById("groupNum")?.value || "";
+  const selectedMembers = getSelectedGroupMembers();
+
+  if (!cls) {
+    banner.classList.add("hidden");
     return;
   }
 
-  const payload = {
-    sheetId: "4-2",
-    mode: "group",
-    class: cls,
-    studentClass: cls,
-    seatOrGroup: groupNum,
-    studentSeat: groupNum,
-    nameOrMembers: members.join(", "),
-    studentName: members.join("、"),
-    score: score,
-    scoreBreakdown: breakdownList,
-    essay: groupEmpathy || "小組統整模型完成",
-    detailData: groupDetailObj,
-    timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
-  };
+  const groups = await fetchCloudGroupRoster42(cls, forceRefresh);
+  if (!groups || groups.length === 0) {
+    banner.classList.add("hidden");
+    return;
+  }
 
-  sendToGAS(payload, score, null, { missingTasks: missingTasks42, complete: missingTasks42.length === 0 });
+  if (selectedMembers.length > 0) {
+    for (const g of groups) {
+      if (selectedGroup && String(g.groupNum) === String(selectedGroup)) continue;
+      const overlap = selectedMembers.filter(m => (g.members || []).includes(m));
+      if (overlap.length > 0) {
+        banner.classList.remove("hidden");
+        banner.style.background = "#fffbeb";
+        banner.style.border = "2px solid #f59e0b";
+        banner.style.color = "#92400e";
+        const memJson = JSON.stringify(g.members || []).replace(/"/g, "&quot;");
+        banner.innerHTML = `
+          <div style="font-weight:900; margin-bottom:4px;">⚠️ 雲端提醒：座號【${overlap.join("、")} 號】目前已經登記在【${cls} 班 第 ${g.groupNum} 組】！</div>
+          <div>該組已登記組員：<b>${(g.members || []).join("、")} 號</b>（已完成 ${g.completedTasks ?? 0}/${g.totalTasks ?? 15} 項）</div>
+          <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" onclick="applyCloudGroupToForm42('${g.groupNum}', ${memJson})" style="padding:6px 12px; border:none; border-radius:8px; background:#d97706; color:#fff; font-weight:800; cursor:pointer;">
+              🔄 我就是第 ${g.groupNum} 組（一鍵切換並帶入全組座號）
+            </button>
+            <span style="font-size:0.82rem;">若先前選錯成第 ${g.groupNum} 組，請通知老師從儀表板一鍵搬移或刪除！</span>
+          </div>
+        `;
+        return;
+      }
+    }
+  }
+
+  if (selectedGroup) {
+    const existing = groups.find(g => String(g.groupNum) === String(selectedGroup));
+    if (existing) {
+      const existingMems = existing.members || [];
+      if (selectedMembers.length === 0 && existingMems.length >= 3) {
+        applyCloudGroupToForm42(existing.groupNum, existingMems);
+        return;
+      }
+      const sameSorted = JSON.stringify([...selectedMembers].sort()) === JSON.stringify([...existingMems].sort());
+      if (sameSorted) {
+        banner.classList.remove("hidden");
+        banner.style.background = existing.complete ? "#ecfdf5" : "#eff6ff";
+        banner.style.border = existing.complete ? "1.5px solid #4ade80" : "1.5px solid #93c5fd";
+        banner.style.color = existing.complete ? "#065f46" : "#1e40af";
+        banner.innerHTML = existing.complete
+          ? `✅ <strong>已同步雲端【${cls} 班 第 ${existing.groupNum} 組】</strong>（組員：${existingMems.join("、")} 號）：全部 15 項任務已全數完成（得分 ${existing.score ?? 0} 分）！`
+          : `✅ <strong>已同步雲端【${cls} 班 第 ${existing.groupNum} 組】</strong>（組員：${existingMems.join("、")} 號｜已完成 ${existing.completedTasks ?? 0}/15 項）：<br>
+             ${(existing.missingTasks || []).length ? `📌 <strong>目前尚缺：</strong>${existing.missingTasks.slice(0, 5).join("、")}` : ""}`;
+        return;
+      }
+      banner.classList.remove("hidden");
+      banner.style.background = "#fef2f2";
+      banner.style.border = "2px solid #ef4444";
+      banner.style.color = "#991b1b";
+      const memJson2 = JSON.stringify(existingMems).replace(/"/g, "&quot;");
+      banner.innerHTML = `
+        <div style="font-weight:900; margin-bottom:4px;">🚫 衝突警示：${cls} 班 第 ${selectedGroup} 組目前已由【${existingMems.join("、")} 號】登記！</div>
+        <div>• 如果您就是這組成員，請點下方按鈕自動對齊名單；<br>• 如果那是<strong>別組誤選了您們的組號</strong>，請立刻通知老師從儀表板點開「第 ${selectedGroup} 組」一鍵搬移或刪除！</div>
+        <div style="margin-top:8px;">
+          <button type="button" onclick="applyCloudGroupToForm42('${selectedGroup}', ${memJson2})" style="padding:6px 12px; border:none; border-radius:8px; background:#dc2626; color:#fff; font-weight:800; cursor:pointer;">
+            📥 我是同組成員，自動套用雲端名單（${existingMems.join("、")} 號）
+          </button>
+        </div>
+      `;
+      return;
+    }
+  }
+
+  banner.classList.add("hidden");
 }
 
 // ==================== 7. 後端 GAS 傳送 ＋ 8 秒降級 ＋ 雙軌防洗分與不露正解診斷 ====================
@@ -1372,6 +1534,17 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
       if (isHandled) return;
       isHandled = true;
       const line = document.getElementById("gasReceiptLine");
+
+      // 🚫 組別衝突或組員已在其他組別（未覆蓋、未計入）
+      if (data && (data.status === "member_in_other_group" || data.status === "warning")) {
+        scoreVal.textContent = "⚠️";
+        scoreStatus.textContent = "⚠️ 偵測到組別衝突，本次尚未送出！";
+        if (line) {
+          line.innerHTML = `<div style="padding:10px 12px; background:#fef2f2; border:1.5px solid #ef4444; border-radius:8px; color:#991b1b; font-weight:700; white-space:pre-line; line-height:1.6;">${data.message || "請確認組別與組員後再試。"}</div>`;
+        }
+        checkCloudGroupRosterAndWarn(true);
+        return;
+      }
 
       // 🔒 老師已鎖定收卷（下課防偷抄）
       if (data && data.status === "locked") {

@@ -54,6 +54,70 @@ function doGet(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    // 0-A3. 跨平板即時查詢本班已登記之小組名單與進度（自動帶入全組座號＋偵測組員是否已在別組）
+    if (action === "getGroupRoster") {
+      var rosterClass = String(classId || "").trim();
+      var rosterGroups = [];
+      if (rosterClass) {
+        if (sheetId === "4-1") {
+          var gSheetR = readNervousRecords(ss, true);
+          if (gSheetR && gSheetR.getLastRow() > 1) {
+            var gRowsR = gSheetR.getRange(2, 1, gSheetR.getLastRow() - 1, 8).getValues();
+            for (var ri = 0; ri < gRowsR.length; ri++) {
+              var gr = gRowsR[ri];
+              if (String(gr[1] || "").trim() === rosterClass) {
+                var gNumR = String(parseInt(String(gr[2] || "").replace(/^'/, ""), 10) || gr[4] || "").trim();
+                var gDetR = nervousDetail(gr[7]);
+                var gMemR = nervousMembers(gr[3] || (gDetR && gDetR.members));
+                var gMissR = getNervousGroupMissingInfo(gDetR, gMemR);
+                var gScoreR = (gr[5] !== "" && gr[5] != null && isFinite(Number(gr[5]))) ? Number(gr[5]) : scoreNervousGroup(gDetR).score;
+                rosterGroups.push({
+                  groupNum: gNumR,
+                  members: gMemR,
+                  score: gScoreR,
+                  complete: gMissR.complete,
+                  missingTasks: gMissR.missingTasks,
+                  unclaimedMembers: gMissR.unclaimedMembers,
+                  totalTasks: 9,
+                  completedTasks: Math.max(0, 9 - gMissR.missingTasks.length)
+                });
+              }
+            }
+          }
+        } else if (sheetId === "4-2") {
+          var s42R = ss.getSheetByName("單元4-2作答紀錄");
+          if (s42R && s42R.getLastRow() > 1) {
+            var rows42R = s42R.getRange(2, 1, s42R.getLastRow() - 1, 8).getValues();
+            for (var r2 = 0; r2 < rows42R.length; r2++) {
+              var row2 = rows42R[r2];
+              if (String(row2[1] || "").trim() === rosterClass && String(row2[4] || "").trim() === "group") {
+                var det2 = nervousDetail(row2[7]);
+                var gNum2 = String((det2 && det2.groupNum) || parseInt(String(row2[2] || "").replace(/^'/, ""), 10) || "").trim();
+                var mem2 = nervousMembers((det2 && det2.members) || String(row2[3] || ""));
+                var miss2 = getEndocrineGroupMissingInfo(det2, mem2);
+                rosterGroups.push({
+                  groupNum: gNum2,
+                  members: mem2,
+                  score: Number(row2[5] || 0),
+                  complete: miss2.complete,
+                  missingTasks: miss2.missingTasks,
+                  unclaimedMembers: miss2.unclaimedMembers,
+                  totalTasks: 15,
+                  completedTasks: Math.max(0, 15 - miss2.missingTasks.length)
+                });
+              }
+            }
+          }
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        sheetId: sheetId,
+        studentClass: rosterClass,
+        groups: rosterGroups
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     // 0-B. 跨節課跨平板載入雲端暫存進度（或既有正式交卷紀錄供訂正）
     if (action === "getDraft") {
       var targetClass = String(params.studentClass || "").trim();
@@ -489,6 +553,126 @@ function doPost(e) {
       }
     }
 
+    // 模式 B2：🔄 教師儀表板一鍵搬移小組組別（解決學生選錯組別佔走他組位置）
+    if (data.action === "reassignGroup") {
+      var targetClassG = String(data.studentClass || "").trim();
+      var oldG = String(data.oldGroupNum || "").replace(/^0+/, "").trim();
+      var newG = String(data.newGroupNum || "").replace(/^0+/, "").trim();
+      if (!targetClassG || !/^[1-8]$/.test(oldG) || !/^[1-8]$/.test(newG) || oldG === newG) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "請選擇正確的班級與目標組別（1～8 組，且不可與原組別相同）。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var is41G = (sheetId === "4-1");
+      var gSheetMove = is41G ? readNervousRecords(ss, true) : ss.getSheetByName("單元" + sheetId + "作答紀錄");
+      if (!gSheetMove || gSheetMove.getLastRow() <= 1) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "找不到對應的小組作答紀錄工作表。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var gValsMove = gSheetMove.getRange(2, 1, gSheetMove.getLastRow() - 1, 8).getValues();
+      var srcRowIdx = -1;
+      var destRowIdx = -1;
+      for (var gm = 0; gm < gValsMove.length; gm++) {
+        var rCls = String(gValsMove[gm][1] || "").trim();
+        var rSeatG = String(parseInt(String(gValsMove[gm][2] || "").replace(/^'/, ""), 10) || "").trim();
+        var rModeG = String(gValsMove[gm][4] || "").trim();
+        if (rCls !== targetClassG) continue;
+        if (!is41G && rModeG !== "group") continue;
+        if (rSeatG === oldG) srcRowIdx = gm + 2;
+        if (rSeatG === newG) destRowIdx = gm + 2;
+      }
+
+      if (srcRowIdx < 0) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "找不到 " + targetClassG + " 班 第 " + oldG + " 組的紀錄。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      if (destRowIdx > 0) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: targetClassG + " 班 第 " + newG + " 組目前已有紀錄！若第 " + oldG + " 組是重複誤交，請直接按「🗑️ 刪除此誤交組別」釋放名額即可。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var newSeatPadded = String(newG).padStart(2, '0');
+      gSheetMove.getRange(srcRowIdx, 3).setValue("'" + newSeatPadded);
+      if (is41G) gSheetMove.getRange(srcRowIdx, 5).setValue(newG);
+      try {
+        var gJsonRaw = gSheetMove.getRange(srcRowIdx, 8).getValue();
+        var gJsonObj = typeof gJsonRaw === "string" ? JSON.parse(gJsonRaw) : (gJsonRaw || {});
+        if (gJsonObj && typeof gJsonObj === "object") {
+          gJsonObj.groupNum = newG;
+          gSheetMove.getRange(srcRowIdx, 8).setValue(JSON.stringify(gJsonObj));
+        }
+      } catch (e) {}
+
+      try {
+        if (gSheetMove.getLastRow() > 2) {
+          gSheetMove.getRange(2, 1, gSheetMove.getLastRow() - 1, 8).sort([
+            { column: 2, ascending: true },
+            { column: 3, ascending: true }
+          ]);
+        }
+      } catch (e) {}
+
+      if (is41G) updateNervousSummary(ss);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        message: "✅ 已成功將 " + targetClassG + " 班 第 " + oldG + " 組搬移至【第 " + newG + " 組】，原第 " + oldG + " 組名額已釋放！"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 模式 B3：🗑️ 教師儀表板一鍵刪除誤交小組紀錄（立即釋放被誤佔組別名額）
+    if (data.action === "deleteGroup") {
+      var delClassG = String(data.studentClass || "").trim();
+      var delG = String(data.groupNum || "").replace(/^0+/, "").trim();
+      if (!delClassG || !/^[1-8]$/.test(delG)) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "請指定要刪除的班級與組別（1～8 組）。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var is41Del = (sheetId === "4-1");
+      var gSheetDel = is41Del ? readNervousRecords(ss, true) : ss.getSheetByName("單元" + sheetId + "作答紀錄");
+      if (!gSheetDel || gSheetDel.getLastRow() <= 1) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "找不到對應的小組作答紀錄工作表。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var gValsDel = gSheetDel.getRange(2, 1, gSheetDel.getLastRow() - 1, 8).getValues();
+      var deletedCount = 0;
+      for (var gd = gValsDel.length - 1; gd >= 0; gd--) {
+        var dCls = String(gValsDel[gd][1] || "").trim();
+        var dSeatG = String(parseInt(String(gValsDel[gd][2] || "").replace(/^'/, ""), 10) || "").trim();
+        var dModeG = String(gValsDel[gd][4] || "").trim();
+        if (dCls === delClassG && dSeatG === delG && (is41Del || dModeG === "group")) {
+          gSheetDel.deleteRow(gd + 2);
+          deletedCount++;
+        }
+      }
+
+      if (deletedCount > 0) {
+        if (is41Del) updateNervousSummary(ss);
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "success",
+          message: "✅ 已移除 " + delClassG + " 班 第 " + delG + " 組的誤交紀錄，第 " + delG + " 組名額已釋放！"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "warning",
+        message: "找不到 " + delClassG + " 班 第 " + delG + " 組的紀錄。"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     // 模式 C：學生送出作答 或 教師手動補登成績
     var sheetName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
     var sheet = ss.getSheetByName(sheetName);
@@ -540,6 +724,37 @@ function doPost(e) {
     if (sheet.getLastRow() > 1) {
       var existingData = sheet.getRange(2, 2, sheet.getLastRow() - 1, 4).getValues(); // 班級(欄2), 座號(欄3), 姓名(欄4), 組別/模式(欄5)
       var isGroupPost = (data.mode === "group");
+      var incomingGroupMembers = isGroupPost ? nervousMembers(data.nameOrMembers || data.studentName || "") : [];
+      var targetGroupClean = String(parseInt(targetSeat, 10) || targetSeat).trim();
+
+      if (isGroupPost && incomingGroupMembers.length > 0) {
+        for (var rg = 0; rg < existingData.length; rg++) {
+          var gClsCheck = String(existingData[rg][0]).trim();
+          var gModeCheck = String(existingData[rg][3] || "").trim();
+          if (gClsCheck !== targetClass || gModeCheck !== "group") continue;
+          var gNumCheck = String(parseInt(String(existingData[rg][1] || "").replace(/^'/, ""), 10) || "").trim();
+          var gMemCheck = nervousMembers(existingData[rg][2] || "");
+
+          if (gNumCheck && gNumCheck !== targetGroupClean) {
+            var overlap42 = incomingGroupMembers.filter(function(m) { return gMemCheck.indexOf(m) !== -1; });
+            if (overlap42.length > 0) {
+              return ContentService.createTextOutput(JSON.stringify({
+                status: "member_in_other_group",
+                existingGroup: gNumCheck,
+                existingMembers: gMemCheck,
+                overlapSeats: overlap42,
+                message: "⚠️ 系統偵測到座號【" + overlap42.join("、") + " 號】目前已經登記在【" + targetClass + " 班 第 " + gNumCheck + " 組】（組員：" + gMemCheck.join("、") + "）！請切回第 " + gNumCheck + " 組，或請老師於儀表板先搬移／刪除誤交紀錄。"
+              })).setMimeType(ContentService.MimeType.JSON);
+            }
+          } else if (gNumCheck === targetGroupClean && gMemCheck.length > 0 && JSON.stringify(gMemCheck) !== JSON.stringify(incomingGroupMembers)) {
+            return ContentService.createTextOutput(JSON.stringify({
+              status: "warning",
+              message: "🚫 " + targetClass + " 班 第 " + targetGroupClean + " 組目前已被【" + gMemCheck.join("、") + " 號】登記！請確認是否選錯組別，若對方誤佔您組位置，請通知老師從儀表板點開第 " + targetGroupClean + " 組一鍵搬移或刪除即可釋放名額！"
+            })).setMimeType(ContentService.MimeType.JSON);
+          }
+        }
+      }
+
       for (var r = 0; r < existingData.length; r++) {
         var rowClass = String(existingData[r][0]).trim();
         var rowSeatNum = parseInt(String(existingData[r][1]).trim().replace(/^'/, ""), 10);
@@ -1219,9 +1434,41 @@ function submitNervousGroup(ss, data) {
     centers: {}, compare1: {}, compare2: {}, traffic: {}
   };
 
+  // 🛡️ 檢查組員是否已登記於同班其他組別（防範同一批同學不小心同時佔用兩組！）
+  const crossGroupConflicts = [];
+  rows.forEach(row => {
+    const rCls = String(row[1] || "").trim();
+    const rGrp = String(parseInt(String(row[2] || "").replace(/^'/, ""), 10) || row[4] || "").trim();
+    if (rCls === cls && rGrp && rGrp !== group) {
+      const rMems = nervousMembers(row[3]);
+      const overlap = members.filter(m => rMems.includes(m));
+      if (overlap.length > 0) {
+        crossGroupConflicts.push({
+          existingGroup: rGrp,
+          existingMembers: rMems,
+          overlapSeats: overlap
+        });
+      }
+    }
+  });
+  if (crossGroupConflicts.length > 0) {
+    const c0 = crossGroupConflicts[0];
+    return nervousResult({
+      status: "member_in_other_group",
+      existingGroup: c0.existingGroup,
+      existingMembers: c0.existingMembers,
+      overlapSeats: c0.overlapSeats,
+      message: "⚠️ 系統偵測到座號【" + c0.overlapSeats.join("、") + " 號】目前已經登記在【" + cls + " 班 第 " + c0.existingGroup + " 組】（組員：" + c0.existingMembers.join("、") + "）！\n\n• 如果您們本來就是第 " + c0.existingGroup + " 組，請切回「第 " + c0.existingGroup + " 組」再送出；\n• 如果剛才不小心選錯成第 " + c0.existingGroup + " 組，請先通知老師於儀表板點開第 " + c0.existingGroup + " 組「一鍵搬移或刪除」，再送出即可！"
+    });
+  }
+
   const sameTeam = !oldRow || JSON.stringify(nervousMembers(oldRow[3])) === JSON.stringify(members);
   if (!sameTeam) {
-    return nervousResult({ status: "warning", message: "本組已登記的出席座號與這次不同。請核對班級、組別及組員，或請老師處理後再交。" });
+    const existingMems = nervousMembers(oldRow[3]);
+    return nervousResult({
+      status: "warning",
+      message: "🚫 " + cls + " 班 第 " + group + " 組目前已被【" + existingMems.join("、") + " 號】登記！\n請核對是否選錯組別；若是別組誤選了您們的組號，請通知老師從儀表板點開第 " + group + " 組一鍵搬移或刪除即可釋放名額！"
+    });
   }
   const conflicts = taskIds.filter(id => {
     if (!existing[id]) return false;
