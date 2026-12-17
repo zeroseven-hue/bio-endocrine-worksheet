@@ -486,11 +486,28 @@
     }
 
 
-    /* 隱藏分數切換（同步隱藏個人分數、小組分數與座號卡小組分數） */
+    /* 隱藏分數切換（全域同步隱藏個人分數、訂正分數、小組分數、座號卡小組分數與英雄榜分數） */
+    body.scores-hidden .seat-score-badge,
+    body.scores-hidden .seat-revision-tag,
+    body.scores-hidden .seat-group-score,
+    body.scores-hidden .group-score-badge,
+    body.scores-hidden .leaderboard-score,
     .seat-grid.hide-score .seat-score-badge,
+    .seat-grid.hide-score .seat-revision-tag,
     .seat-grid.hide-score .seat-group-score,
     .group-grid.hide-score .group-score-badge {
       display: none !important;
+    }
+    .seat-done-hidden-fallback {
+      display: none;
+      font-size: 0.72rem;
+      color: #059669;
+      margin-top: 2px;
+      font-weight: 700;
+    }
+    body.scores-hidden .seat-done-hidden-fallback,
+    .seat-grid.hide-score .seat-done-hidden-fallback {
+      display: block !important;
     }
 
     /* 🧩 小組即時進度與缺漏雷達面板（4-1 / 4-2 自動顯示） */
@@ -882,8 +899,8 @@
         </button>
 
         <!-- 分數隱私遮蔽 -->
-        <button type="button" class="btn-tool" onclick="toggleScoreVisibility()">
-          👁️ <span id="scoreToggleText">隱藏分數</span>
+        <button type="button" id="btnScoreToggle" class="btn-tool" onclick="toggleScoreVisibility()" title="投影白板時可一鍵遮蔽個人、小組、訂正與英雄榜所有分數">
+          <span id="scoreToggleText">👁️ 隱藏分數</span>
         </button>
 
         <!-- 深色模式 -->
@@ -1054,6 +1071,9 @@
       document.getElementById('selectTheme').value = savedTheme;
       changeDashboardTheme(savedTheme);
 
+      isScoreHidden = localStorage.getItem('bio_dash_hide_score') === '1';
+      applyScoreVisibilityUi();
+
       // 生成 01 ~ 35 號座號卡
       renderEmptySeatCards();
 
@@ -1076,19 +1096,40 @@
     }
 
     // 4. 導師分數切換
-    function toggleScoreVisibility() {
-      isScoreHidden = !isScoreHidden;
+    function applyScoreVisibilityUi() {
       const seatMatrix = document.getElementById('seatGrid');
       const groupGrid = document.getElementById('groupGrid');
+      const btn = document.getElementById('btnScoreToggle');
+      const txt = document.getElementById('scoreToggleText');
       if (isScoreHidden) {
-        seatMatrix.classList.add('hide-score');
+        document.body.classList.add('scores-hidden');
+        if (seatMatrix) seatMatrix.classList.add('hide-score');
         if (groupGrid) groupGrid.classList.add('hide-score');
-        document.getElementById('scoreToggleText').textContent = '顯示分數';
+        if (txt) txt.textContent = '🙈 已隱藏分數（點此顯示）';
+        if (btn) {
+          btn.style.background = 'rgba(245, 158, 11, 0.35)';
+          btn.style.borderColor = '#fbbf24';
+          btn.style.fontWeight = '800';
+        }
       } else {
-        seatMatrix.classList.remove('hide-score');
+        document.body.classList.remove('scores-hidden');
+        if (seatMatrix) seatMatrix.classList.remove('hide-score');
         if (groupGrid) groupGrid.classList.remove('hide-score');
-        document.getElementById('scoreToggleText').textContent = '隱藏分數';
+        if (txt) txt.textContent = '👁️ 隱藏分數';
+        if (btn) {
+          btn.style.background = '';
+          btn.style.borderColor = '';
+          btn.style.fontWeight = '';
+        }
       }
+    }
+
+    function toggleScoreVisibility() {
+      isScoreHidden = !isScoreHidden;
+      localStorage.setItem('bio_dash_hide_score', isScoreHidden ? '1' : '0');
+      applyScoreVisibilityUi();
+      renderLeaderboard();
+      renderLiveDataToMatrix();
     }
 
     // 4.5 🔒 教師一鍵切換「開放收卷 / 下課暫停收卷」開關
@@ -1485,7 +1526,7 @@
           card.querySelector('.seat-status-text').innerHTML = `
             <span class="seat-score-badge">${hasRevised ? `首 ${firstSc} 分` : `${firstSc} 分`}</span>
             ${hasRevised
-              ? `<div><span class="seat-revision-tag">訂正→${latestSc} (${revCount}次)</span></div>`
+              ? `<div><span class="seat-revision-tag">訂正→${latestSc} (${revCount}次)</span></div><div class="seat-done-hidden-fallback">已完成 ✅</div>`
               : `<div style="font-size: 0.72rem; color: #059669; margin-top: 2px;">已完成 ✅</div>`
             }
           `;
@@ -1530,7 +1571,7 @@
             const pill = document.createElement('div');
             pill.className = `seat-group-pill ${isComplete ? 'ok' : 'warn'}`;
             pill.title = isComplete
-              ? `第 ${gRec.groupNum} 組已完成全部任務（${gRec.score}分）`
+              ? (isScoreHidden ? `第 ${gRec.groupNum} 組已完成全部任務` : `第 ${gRec.groupNum} 組已完成全部任務（${gRec.score}分）`)
               : `第 ${gRec.groupNum} 組尚有缺漏：${(gRec.missingTasks || []).join('、')}${(gRec.unclaimedMembers || []).length ? '｜未認領：' + gRec.unclaimedMembers.join(',') : ''}`;
             pill.innerHTML = `第${gRec.groupNum}組<span class="seat-group-score">·${gRec.score ?? 0}分</span> ${isComplete ? '✅' : `⚠️缺${Math.max(1, missCount)}項`}`;
             card.querySelector('.seat-status-text').appendChild(pill);
@@ -2083,7 +2124,7 @@
               <div style="font-size: 0.75rem; color: var(--text-muted);">${item.studentGroup || ''}</div>
             </div>
           </div>
-          <div style="font-weight: 800; color: #10b981;">${item.score || 100} 分</div>
+          <div style="font-weight: 800; color: #10b981;">${isScoreHidden ? '已完成 ✅' : `<span class="leaderboard-score">${item.score || 100} 分</span>`}</div>
         </div>
       `).join('');
     }
