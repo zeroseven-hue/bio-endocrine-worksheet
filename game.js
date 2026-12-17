@@ -372,7 +372,7 @@ function goToStep(step) {
 
   updateStepperCheckmarks();
 
-  // ⚡ 換關自動背景雲端暫存（至少間隔 8 秒，避免過度頻繁呼叫，忘記按暫存直接滑掉頁面也能救回）
+  // ⚡ 換關自動背景雲端暫存（至少間隔 20 秒，避免過度頻繁呼叫，忘記按暫存直接滑掉頁面也能救回）
   if (currentMode === "individual") {
     saveCloudDraft(true);
   }
@@ -390,13 +390,47 @@ function updateStepperCheckmarks() {
     7: () => !!document.getElementById("q7_hormone_change").value && document.getElementById("q7_literacy_essay").value.trim().length >= 5
   };
 
+  let completedCount = 0;
   for (let s = 1; s <= 7; s++) {
     const btn = document.querySelector(`.step-btn[data-step="${s}"]`);
     if (btn) {
       const isDone = checks[s] ? checks[s]() : false;
       btn.classList.toggle("completed", isDone);
+      if (isDone) completedCount++;
     }
   }
+  updateReadyToSubmitBanner(completedCount === 7);
+}
+
+/** 🎉 全部 7 關皆已填完但尚未正式交卷時，在導航列下方顯示醒目交卷提醒條 */
+function updateReadyToSubmitBanner(allDone) {
+  const stepperNav = document.querySelector("#individualModeContainer .stepper-nav");
+  if (!stepperNav) return;
+  let banner = document.getElementById("readyToSubmitBanner");
+  const alreadySubmitted = Boolean(localStorage.getItem(STORAGE_KEY_SUBMIT_INDIV));
+  if (!allDone || alreadySubmitted) {
+    if (banner) banner.classList.add("hidden");
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "readyToSubmitBanner";
+    banner.style.cssText = "margin-top:0.75rem; padding:0.75rem 1rem; background:linear-gradient(135deg,#ecfdf5,#fefce8); border:2px solid #f59e0b; border-radius:12px; color:#065f46; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.65rem; font-weight:800; font-size:0.92rem;";
+    banner.innerHTML = `
+      <span>🎉 全部 7 關都填完囉！目前僅為暫存，請務必點下方【🚀 前往第 7 關正式送出】並按確認，老師才看得到成績！</span>
+      <button type="button" id="btnJumpToFinalSubmit" style="padding:0.45rem 0.95rem; border:none; border-radius:8px; background:#059669; color:#ffffff; font-weight:800; font-size:0.88rem; cursor:pointer; white-space:nowrap;">
+        🚀 前往第 7 關正式送出
+      </button>
+    `;
+    stepperNav.insertAdjacentElement("afterend", banner);
+    banner.querySelector("#btnJumpToFinalSubmit").addEventListener("click", () => {
+      goToStep(7);
+      setTimeout(() => {
+        document.getElementById("btnSubmitIndividual")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
+    });
+  }
+  banner.classList.remove("hidden");
 }
 
 // ==================== 4. 小組統整模式：人體圖與連動任務卡 ====================
@@ -1569,6 +1603,7 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
           submitCount: (data && data.submitCount) || 1,
           target: `${payload.class}班 ${payload.seatOrGroup}`
         }));
+        if (payload.mode === "individual") updateReadyToSubmitBanner(false);
       } catch (e) {}
 
       if (data && data.isRevision) {
@@ -1829,7 +1864,7 @@ async function saveCloudDraft(isSilent) {
     return;
   }
 
-  if (isSilent && Date.now() - lastCloudAutoSaveAt < 8000) return;
+  if (isSilent && Date.now() - lastCloudAutoSaveAt < 20000) return;
 
   // 🛡️ 安全防護：若偵測到 GAS 仍是舊版 Code.gs，絕不送出 saveDraft POST（避免舊版後端誤寫成 0 分覆蓋正式成績！）
   if (!isCloudDraftSupported) {

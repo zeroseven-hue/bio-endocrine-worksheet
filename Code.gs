@@ -378,7 +378,7 @@ function doPost(e) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheetId = data.sheetId || data.unitId || data.weekId || "4-2";
 
-    if (sheetId === "4-1") {
+    if (sheetId === "4-1" && data.action !== "saveDraft" && data.action !== "setClassLock" && data.action !== "saveAttendance") {
       groupLock = LockService.getScriptLock();
       groupLock.waitLock(15000);
       prepareNervousSheets(ss);
@@ -670,6 +670,136 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({
         status: "warning",
         message: "找不到 " + delClassG + " 班 第 " + delG + " 組的紀錄。"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 模式 B4：✅ 教師儀表板一鍵將「🟡 雲端暫存」轉為正式個人成績（解救漏按交卷或塞車掉單）
+    if (data.action === "promoteDraft") {
+      var pClass = String(data.studentClass || "").trim();
+      var pRawSeat = parseInt(String(data.studentSeat || "").replace(/^'/, ""), 10);
+      var pSeat = (!isNaN(pRawSeat) && pRawSeat > 0) ? String(pRawSeat).padStart(2, '0') : String(data.studentSeat || "").replace(/^'/, "").trim();
+      var pName = String(data.studentName || "").trim();
+
+      var pDraftSheet = ss.getSheetByName("單元" + sheetId + "暫存進度");
+      if (!pDraftSheet || pDraftSheet.getLastRow() <= 1) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "找不到單元 " + sheetId + " 的暫存進度表或目前無資料。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var pDraftRows = pDraftSheet.getDataRange().getValues();
+      var foundDraft = null;
+      for (var pdi = pDraftRows.length - 1; pdi >= 1; pdi--) {
+        var pdRow = pDraftRows[pdi];
+        var pdCls = String(pdRow[1] || "").trim();
+        var pdSeatRaw = parseInt(String(pdRow[2] || "").replace(/^'/, ""), 10);
+        var pdSeat = (!isNaN(pdSeatRaw) && pdSeatRaw > 0) ? String(pdSeatRaw).padStart(2, '0') : String(pdRow[2] || "").replace(/^'/, "").trim();
+        var pdName = String(pdRow[3] || "").trim();
+        if (pdCls === pClass && ((pName && pdName === pName) || (!pName && pdSeat === pSeat))) {
+          foundDraft = pdRow;
+          break;
+        }
+      }
+
+      if (!foundDraft) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "查無 " + pClass + " 班 " + pSeat + " 號 " + pName + " 的雲端暫存紀錄。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var draftTs = foundDraft[0] || new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+      var draftSeatRaw = parseInt(String(foundDraft[2] || "").replace(/^'/, ""), 10);
+      var finalSeat = (!isNaN(draftSeatRaw) && draftSeatRaw > 0) ? String(draftSeatRaw).padStart(2, '0') : pSeat;
+      var finalName = String(foundDraft[3] || pName || "未具名").trim();
+      var progressCount = Number(foundDraft[4] || 0);
+      var previewScore = Number(foundDraft[5] || 0);
+      var draftJsonRaw = foundDraft[6];
+
+      var officialNameP = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
+      var officialSheetP = ss.getSheetByName(officialNameP);
+      if (!officialSheetP) {
+        officialSheetP = ss.insertSheet(officialNameP);
+        officialSheetP.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
+        formatBioSheet(officialSheetP);
+      }
+
+      var existingOfficialRow = -1;
+      var isLegacyZero = false;
+      if (officialSheetP.getLastRow() > 1) {
+        var oCheckVals = officialSheetP.getRange(2, 2, officialSheetP.getLastRow() - 1, 7).getValues();
+        for (var oci = 0; oci < oCheckVals.length; oci++) {
+          var ocCls = String(oCheckVals[oci][0] || "").trim();
+          var ocName = String(oCheckVals[oci][2] || "").trim();
+          var ocMode = String(oCheckVals[oci][3] || "").trim();
+          if (ocCls === pClass && ocMode !== "group" && finalName && ocName === finalName) {
+            var ocScore = Number(oCheckVals[oci][4] || 0);
+            var ocJson = String(oCheckVals[oci][6] || "").trim();
+            if (ocScore === 0 && (ocMode === "個人速記" || ocJson === "{}" || ocJson === "")) {
+              existingOfficialRow = oci + 2;
+              isLegacyZero = true;
+            } else {
+              return ContentService.createTextOutput(JSON.stringify({
+                status: "warning",
+                message: finalName + " 同學已有正式成績紀錄，無需重複轉換！"
+              })).setMimeType(ContentService.MimeType.JSON);
+            }
+            break;
+          }
+        }
+      }
+
+      var ansObjP = {};
+      try {
+        ansObjP = typeof draftJsonRaw === "string" ? (JSON.parse(draftJsonRaw) || {}) : (draftJsonRaw || {});
+      } catch (e) {
+        ansObjP = {};
+      }
+      var tsStrP = (draftTs instanceof Date)
+        ? Utilities.formatDate(draftTs, "Asia/Taipei", "yyyy/MM/dd HH:mm:ss")
+        : String(draftTs);
+      ansObjP._meta = {
+        firstScore: previewScore,
+        firstTimestamp: tsStrP,
+        latestScore: previewScore,
+        latestTimestamp: tsStrP,
+        submitCount: 1,
+        history: [{ attempt: 1, score: previewScore, time: tsStrP }]
+      };
+
+      var pRowValues = [
+        draftTs,
+        pClass,
+        "'" + finalSeat,
+        finalName,
+        sheetId === "4-1" ? "individual" : "個人速記",
+        previewScore,
+        "【首交鎖定 " + previewScore + "分｜第1次】 教師自雲端暫存一鍵轉正式入帳（已完成 " + progressCount + " 關）",
+        JSON.stringify(ansObjP)
+      ];
+
+      if (existingOfficialRow > 0 && isLegacyZero) {
+        officialSheetP.getRange(existingOfficialRow, 1, 1, 8).setValues([pRowValues]);
+      } else {
+        officialSheetP.appendRow(pRowValues);
+      }
+
+      if (officialSheetP.getLastRow() > 2) {
+        try {
+          officialSheetP.getRange(2, 1, officialSheetP.getLastRow() - 1, officialSheetP.getLastColumn()).sort([
+            { column: 2, ascending: true },
+            { column: 3, ascending: true }
+          ]);
+        } catch (e) {}
+      }
+
+      if (sheetId === "4-1") updateNervousSummary(ss);
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        recordedScore: previewScore,
+        message: "✅ 已將 " + pClass + " 班 " + finalSeat + " 號 " + finalName + " 的雲端暫存（" + previewScore + " 分）轉為正式成績並更新總表！"
       })).setMimeType(ContentService.MimeType.JSON);
     }
 

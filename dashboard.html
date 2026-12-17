@@ -2253,14 +2253,62 @@
         draftHtml = '<div>草稿內容讀取失敗</div>';
       }
 
+      const safeClass = String(draft.studentClass || '').replace(/'/g, "\\'");
+      const safeSeat = String(draft.studentSeat || '').replace(/'/g, "\\'");
+      const safeName = String(draft.studentName || '').replace(/'/g, "\\'");
+      const pScore = Number(draft.previewScore || 0);
+
       document.getElementById('modalDetailBody').innerHTML = `
         <div style="background: #fefce8; border: 1.5px solid #facc15; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.85rem; color: #854d0e; font-weight: 700;">
           🟡 該生已完成 <b>${draft.progressCount || 0} / ${stepsMax} 關</b> 並暫存於雲端，尚未按下「正式交卷」。<br>
-          📊 目前系統預估分：<b>${draft.previewScore || 0} 分</b> ｜ 最後暫存時間：${draft.timestamp || '無'}
+          📊 目前系統預估分：<b>${pScore} 分</b> ｜ 最後暫存時間：${draft.timestamp || '無'}
+        </div>
+        <div style="background: #ecfdf5; border: 1.5px solid #6ee7b7; border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 0.85rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem;">
+          <div style="font-size: 0.84rem; color: #065f46; font-weight: 700; flex: 1 1 220px;">
+            🛠️ 教師一鍵救分：若確認該生已完成作答（漏按交卷或塞車掉單），可直接將雲端暫存轉為正式成績
+          </div>
+          <button type="button" onclick="promoteDraftToOfficial('${safeClass}', '${safeSeat}', '${safeName}', ${pScore}, this)" style="padding: 0.5rem 0.95rem; border: none; border-radius: 8px; background: #059669; color: #fff; font-weight: 800; font-size: 0.86rem; cursor: pointer; white-space: nowrap;">
+            ✅ 一鍵轉為正式成績（採計 ${pScore} 分）
+          </button>
         </div>
         ${draftHtml}
       `;
       document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    // 17.6 ✅ 教師一鍵將雲端暫存轉為正式成績
+    async function promoteDraftToOfficial(cls, seat, name, previewScore, btnEl) {
+      const unitVal = document.getElementById('selectUnit')?.value || '4-1';
+      if (!confirm(`確定要將【${cls} 班 ${seat} 號 ${name}】的雲端暫存直接轉為「單元 ${unitVal} 正式個人成績」嗎？\n\n採計分數：${previewScore} 分（同時會鎖定首交分數並重算總表平均）`)) {
+        return;
+      }
+      const origText = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ 轉換入帳中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'promoteDraft',
+            sheetId: unitVal,
+            studentClass: cls,
+            studentSeat: seat,
+            studentName: name
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '已轉換為正式成績！');
+        if (data.status === 'success') {
+          document.getElementById('studentDetailModal').classList.remove('active');
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 轉換失敗，請確認網路連線後重試。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
     }
 
     // 18. ⚠️ 同號衝突一鍵裁決彈窗 (方案 B：支援教師免開試算表、一鍵轉移座號即時歸位)
