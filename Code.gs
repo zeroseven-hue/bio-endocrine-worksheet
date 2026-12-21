@@ -85,7 +85,7 @@ function doGet(e) {
             }
           }
         } else if (sheetId === "4-2") {
-          var s42R = ss.getSheetByName("單元4-2作答紀錄");
+          var s42R = getEndocrineRawSheet(ss, false);
           if (s42R && s42R.getLastRow() > 1) {
             var rows42R = s42R.getRange(2, 1, s42R.getLastRow() - 1, 8).getValues();
             for (var r2 = 0; r2 < rows42R.length; r2++) {
@@ -127,7 +127,7 @@ function doGet(e) {
       var lockedNow = isClassSubmissionLocked(sheetId, targetClass);
 
       var officialSheetName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-      var officialSheet = ss.getSheetByName(officialSheetName);
+      var officialSheet = sheetId === "4-2" ? getEndocrineRawSheet(ss, false) : ss.getSheetByName(officialSheetName);
       var submittedInfo = null;
 
       if (officialSheet && officialSheet.getLastRow() > 1 && targetClass && targetName) {
@@ -190,7 +190,7 @@ function doGet(e) {
     // 1. 讀取指定單元學習單的繳交紀錄
     if (action === "getRecords") {
       var sheetName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-      var sheet = sheetId === "4-1" ? readNervousRecords(ss, false) : ss.getSheetByName(sheetName);
+      var sheet = sheetId === "4-1" ? readNervousRecords(ss, false) : (sheetId === "4-2" ? getEndocrineRawSheet(ss, false) : ss.getSheetByName(sheetName));
       
       // 相容舊命名格式
       if (!sheet && (sheetId !== "4-1" || !nervousCohort())) sheet = ss.getSheetByName("第" + sheetId + "週作答紀錄");
@@ -349,6 +349,20 @@ function doGet(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    if (action === "refreshSummary") {
+      if (sheetId === "4-1") {
+        updateNervousSummary(ss);
+      } else if (sheetId === "4-2") {
+        updateEndocrineSummary(ss);
+      }
+      SpreadsheetApp.flush();
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        sheetId: sheetId,
+        message: "✅ 已更新單元 " + sheetId + " 成績總覽表（個人＋小組採計平均）！"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     return ContentService.createTextOutput(JSON.stringify({
       status: "success",
       message: "國中生物數位學習單共用 API 運作正常",
@@ -389,6 +403,17 @@ function doPost(e) {
       groupLock = LockService.getScriptLock();
       groupLock.waitLock(15000);
       return submitEndocrineGroup(ss, data);
+    }
+
+    if (data.action === "refreshSummary") {
+      if (sheetId === "4-1") updateNervousSummary(ss);
+      else if (sheetId === "4-2") updateEndocrineSummary(ss);
+      SpreadsheetApp.flush();
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        sheetId: sheetId,
+        message: "✅ 已更新單元 " + sheetId + " 成績總覽表（個人＋小組採計平均）！"
+      })).setMimeType(ContentService.MimeType.JSON);
     }
 
     // 模式 A-0：教師儀表板切換「🔓 開放作答 / 🔒 下課暫停收卷」開關
@@ -551,6 +576,7 @@ function doPost(e) {
       ]);
 
       if (sheetId === "4-1") updateNervousSummary(ss);
+      if (sheetId === "4-2") updateEndocrineSummary(ss);
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
         message: "出缺席紀錄已成功儲存至試算表【出缺席紀錄】分頁！"
@@ -560,7 +586,7 @@ function doPost(e) {
     // 模式 B：教師一鍵裁決座號轉移 (Plan B 核心支援，免開試算表)
     if (data.action === "reassignSeat") {
       var sheetName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-      var sheet = ss.getSheetByName(sheetName);
+      var sheet = sheetId === "4-2" ? getEndocrineRawSheet(ss, false) : ss.getSheetByName(sheetName);
       if (!sheet && (sheetId !== "4-1" || !nervousCohort())) sheet = ss.getSheetByName("第" + sheetId + "週作答紀錄");
       if (!sheet && (sheetId !== "4-1" || !nervousCohort())) sheet = ss.getSheetByName("作答紀錄_" + sheetId);
 
@@ -617,6 +643,7 @@ function doPost(e) {
         } catch (e) {}
 
         if (sheetId === "4-1") updateNervousSummary(ss);
+        if (sheetId === "4-2") updateEndocrineSummary(ss);
         return ContentService.createTextOutput(JSON.stringify({
           status: "success",
           message: "已成功將 " + studentName + " 座號轉移至 " + newSeatStr + " 號！"
@@ -642,7 +669,7 @@ function doPost(e) {
       }
 
       var is41G = (sheetId === "4-1");
-      var gSheetMove = is41G ? readNervousRecords(ss, true) : ss.getSheetByName("單元" + sheetId + "作答紀錄");
+      var gSheetMove = is41G ? readNervousRecords(ss, true) : (sheetId === "4-2" ? getEndocrineRawSheet(ss, false) : ss.getSheetByName("單元" + sheetId + "作答紀錄"));
       if (!gSheetMove || gSheetMove.getLastRow() <= 1) {
         return ContentService.createTextOutput(JSON.stringify({
           status: "warning",
@@ -698,6 +725,7 @@ function doPost(e) {
       } catch (e) {}
 
       if (is41G) updateNervousSummary(ss);
+      if (sheetId === "4-2") updateEndocrineSummary(ss);
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
         message: "✅ 已成功將 " + targetClassG + " 班 第 " + oldG + " 組搬移至【第 " + newG + " 組】，原第 " + oldG + " 組名額已釋放！"
@@ -716,7 +744,7 @@ function doPost(e) {
       }
 
       var is41Del = (sheetId === "4-1");
-      var gSheetDel = is41Del ? readNervousRecords(ss, true) : ss.getSheetByName("單元" + sheetId + "作答紀錄");
+      var gSheetDel = is41Del ? readNervousRecords(ss, true) : (sheetId === "4-2" ? getEndocrineRawSheet(ss, false) : ss.getSheetByName("單元" + sheetId + "作答紀錄"));
       if (!gSheetDel || gSheetDel.getLastRow() <= 1) {
         return ContentService.createTextOutput(JSON.stringify({
           status: "warning",
@@ -738,6 +766,7 @@ function doPost(e) {
 
       if (deletedCount > 0) {
         if (is41Del) updateNervousSummary(ss);
+        if (sheetId === "4-2") updateEndocrineSummary(ss);
         return ContentService.createTextOutput(JSON.stringify({
           status: "success",
           message: "✅ 已移除 " + delClassG + " 班 第 " + delG + " 組的誤交紀錄，第 " + delG + " 組名額已釋放！"
@@ -794,7 +823,7 @@ function doPost(e) {
       var draftJsonRaw = foundDraft[6];
 
       var officialNameP = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-      var officialSheetP = ss.getSheetByName(officialNameP);
+      var officialSheetP = sheetId === "4-2" ? getEndocrineRawSheet(ss, true) : ss.getSheetByName(officialNameP);
       if (!officialSheetP) {
         officialSheetP = ss.insertSheet(officialNameP);
         officialSheetP.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
@@ -870,6 +899,7 @@ function doPost(e) {
       SpreadsheetApp.flush();
 
       if (sheetId === "4-1") updateNervousSummary(ss);
+      if (sheetId === "4-2") updateEndocrineSummary(ss);
 
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
@@ -893,7 +923,7 @@ function doPost(e) {
       }
 
       var pcOfficialName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-      var pcOfficialSheet = ss.getSheetByName(pcOfficialName);
+      var pcOfficialSheet = sheetId === "4-2" ? getEndocrineRawSheet(ss, true) : ss.getSheetByName(pcOfficialName);
       if (!pcOfficialSheet) {
         pcOfficialSheet = ss.insertSheet(pcOfficialName);
         pcOfficialSheet.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
@@ -1004,6 +1034,7 @@ function doPost(e) {
       }
 
       if (promotedNames.length > 0 && sheetId === "4-1") updateNervousSummary(ss);
+      if (promotedNames.length > 0 && sheetId === "4-2") updateEndocrineSummary(ss);
 
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
@@ -1018,7 +1049,7 @@ function doPost(e) {
 
     // 模式 C：學生送出作答 或 教師手動補登成績
     var sheetName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
-    var sheet = ss.getSheetByName(sheetName);
+    var sheet = sheetId === "4-2" ? getEndocrineRawSheet(ss, true) : ss.getSheetByName(sheetName);
     var isNewSheet = false;
 
     if (!sheet) {
@@ -1293,6 +1324,7 @@ function doPost(e) {
     SpreadsheetApp.flush();
 
     if (sheetId === "4-1") updateNervousSummary(ss);
+    if (sheetId === "4-2") updateEndocrineSummary(ss);
     var resMsg = responseExtra.isRevision
       ? ("✅ 訂正已紀錄！系統已永久保留您的首次正式成績（" + responseExtra.firstScore + " 分），並同步紀錄本次訂正成績（" + responseExtra.latestScore + " 分，第 " + responseExtra.submitCount + " 次）。")
       : (existingRowIndex > 0 ? "已更新此同學之最新繳交紀錄！" : "🎉 首次正式交卷成功！成績（" + finalStoredScore + " 分）已登錄鎖定至試算表！");
@@ -1429,7 +1461,7 @@ function formatAllSheets() {
   for (var i = 0; i < sheets.length; i++) {
     var s = sheets[i];
     var name = s.getName();
-    if (/^單元4-1作答紀錄(?:$|｜)/.test(name) && s.getRange("A1").getValue() === "最近留存繳交時間") {
+    if (/^單元4-[12]作答紀錄(?:$|｜)/.test(name) && s.getRange("A1").getValue() === "最近留存繳交時間") {
       formatNervousSummary(s);
       count++;
     } else if (name.indexOf("作答紀錄") !== -1) {
@@ -1471,7 +1503,7 @@ function cleanAllSheetsDuplicates() {
   for (var i = 0; i < sheets.length; i++) {
     var s = sheets[i];
     var name = s.getName();
-    if (!/^單元4-1(?:個人原始|小組原始|小組)?作答紀錄(?:$|｜)/.test(name) && name.indexOf("作答紀錄") !== -1 && s.getLastRow() > 1) {
+    if (!/^單元4-[12](?:個人原始|小組原始|原始|小組)?作答紀錄(?:$|｜)/.test(name) && name.indexOf("作答紀錄") !== -1 && s.getLastRow() > 1) {
       var lastRow = s.getLastRow();
       var dataRange = s.getRange(2, 1, lastRow - 1, 8);
       var rawRows = dataRange.getValues();
@@ -1578,6 +1610,7 @@ function onOpen() {
     .createMenu('🧬 生物學習單工具')
     .addItem('✨ 一鍵美化所有工作表 (套用科技藍調樣式)', 'formatAllSheets')
     .addItem('📊 更新單元 4-1 作答紀錄', 'refreshNervousSummary')
+    .addItem('📊 更新單元 4-2 作答紀錄', 'refreshEndocrineSummary')
     .addItem('📅 切換 4-1 作答梯次', 'switchNervousCohort')
     .addSeparator()
     .addItem('🧹 智能清理重複繳交紀錄 (保留同名最高分，絕不覆蓋不同學生)', 'cleanAllSheetsDuplicates')
@@ -1920,13 +1953,7 @@ function submitEndocrineGroup(ss, data) {
     });
   }
 
-  const sheetName = "單元4-2作答紀錄";
-  let sheet = ss.getSheetByName(sheetName);
-  if (!sheet) {
-    sheet = ss.insertSheet(sheetName);
-    sheet.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
-    formatBioSheet(sheet);
-  }
+  let sheet = getEndocrineRawSheet(ss, true);
   const rows = nervousRows(sheet);
   const groupPadded = String(group).padStart(2, "0");
 
@@ -2036,6 +2063,7 @@ function submitEndocrineGroup(ss, data) {
   safeSortSheet(sheet, [
     { column: 2, ascending: true }, { column: 3, ascending: true }
   ]);
+  updateEndocrineSummary(ss);
   SpreadsheetApp.flush();
 
   return nervousResult({
@@ -2760,4 +2788,252 @@ function safeSortSheet(sheet, sortSpec) {
   try {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).sort(sortSpec);
   } catch (e) {}
+}
+
+// ==================== 單元 4-2（內分泌系統）個人＋小組採計平均總表與隱藏原始表 ====================
+function endocrineRawSheetName() {
+  return "單元4-2原始作答紀錄";
+}
+
+function endocrineTeacherName() {
+  return "單元4-2作答紀錄";
+}
+
+function getEndocrineRawSheet(ss, createIfMissing) {
+  var rawName = endocrineRawSheetName();
+  var raw = ss.getSheetByName(rawName);
+  if (raw) return raw;
+
+  // 若舊版「單元4-2作答紀錄」是 8 欄原始紀錄表（A1 = 時間戳記），無損更名並隱藏為原始表
+  var legacy = ss.getSheetByName(endocrineTeacherName());
+  if (legacy && String(legacy.getRange("A1").getValue() || "").trim() === "時間戳記") {
+    clearSheetFilterSafely(legacy);
+    legacy.setName(rawName);
+    try { legacy.hideSheet(); } catch (e) {}
+    SpreadsheetApp.flush();
+    return legacy;
+  }
+
+  if (!createIfMissing) return null;
+  raw = ss.insertSheet(rawName);
+  raw.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
+  formatBioSheet(raw);
+  try { raw.hideSheet(); } catch (e) {}
+  return raw;
+}
+
+function endocrineIndividualAnswers(detail) {
+  detail = (detail && typeof detail === "object") ? detail : {};
+  var lines = [];
+  if (detail._meta && detail._meta.submitCount > 1) {
+    lines.push("【雙軌紀錄】首交 " + detail._meta.firstScore + " 分｜訂正後 " + detail._meta.latestScore + " 分（共 " + detail._meta.submitCount + " 次）");
+  }
+  var labels = {
+    q1_height: "影片1・巨人身高", q1_hormone: "影片1・激素", q1_gland: "影片1・腺體",
+    q2_symptoms: "影片2・甲亢特徵",
+    q3_age: "影片3・實際年齡", q3_hormone: "影片3・缺乏激素", q3_symptoms: "影片3・呆小症特徵",
+    q4_location: "影片4・副甲位置", q4_function: "影片4・副甲功能",
+    q5_hormone: "影片5・緊急激素", q5_location: "影片5・位置", q5_functions: "影片5・應急反應",
+    q6_abnormal_hormone: "影片6・異常激素", q6_lower_hormone: "影片6・降血糖激素", q6_lower_convert: "影片6・降血糖轉換",
+    q6_raise_hormone: "影片6・升血糖激素", q6_raise_convert: "影片6・升血糖轉換", q6_cares: "影片6・照護原則",
+    q7_hormone_change: "影片7・性激素變化", q7_literacy_essay: "影片7・素養簡答"
+  };
+  Object.keys(labels).forEach(function(key) {
+    var v = detail[key];
+    var text = Array.isArray(v) ? v.join("、") : String(v == null ? "" : v).trim();
+    if (text) lines.push(labels[key] + "：" + text);
+  });
+  return lines.join("\n");
+}
+
+function endocrineAssignedAnswers(detail, seat) {
+  detail = (detail && typeof detail === "object") ? detail : {};
+  if (detail.manual) return "教師核對學生平板畫面補登成績";
+  var tasks = endocrineGroupTasks(detail);
+  var labels = {
+    name: "腺體", hormone: "激素", disease: "疾病",
+    same: "共同點", enz_duct: "酵素導管", hor_duct: "激素導管",
+    enz_transport: "酵素運輸", hor_transport: "激素運輸", enz_func: "酵素功能", hor_func: "激素功能",
+    trans_endo: "內分泌傳遞", trans_nerv: "神經傳遞", speed_endo: "內分泌速度", speed_nerv: "神經速度",
+    scope_endo: "內分泌範圍", scope_nerv: "神經範圍", time_endo: "內分泌時效", time_nerv: "神經時效",
+    m1_disease: "疾病", m1_cause: "原因", m1_reason: "判斷依據",
+    m2_symptoms: "症狀", m2_diff: "差異",
+    m3_symptom: "症狀", m3_calcium_reason: "血鈣說明",
+    m4_hormone: "激素", m4_location: "位置", m4_responses: "應急反應",
+    m5_disease: "疾病", m5_reason: "判斷依據",
+    m6_reason_select: "原因", m6_drug: "藥物",
+    group_empathy_essay: "小組情意宣言"
+  };
+  return Object.keys(tasks).filter(function(id) {
+    return tasks[id].seat === seat || id === "M7小組宣言";
+  }).map(function(id) {
+    var answers = tasks[id].answers;
+    return id + "｜" + Object.keys(answers).map(function(key) {
+      var val = answers[key];
+      return (labels[key] || key) + "：" + (Array.isArray(val) ? val.join("、") : val);
+    }).join("；");
+  }).join("\n");
+}
+
+function updateEndocrineSummary(ss) {
+  var rawSheet = getEndocrineRawSheet(ss, false);
+  var seats = new Map();
+  function seatEntry(cls, seat) {
+    var key = cls + "\0" + seat;
+    if (!seats.has(key)) seats.set(key, { cls: cls, seat: seat, names: new Map(), groups: new Map(), absent: false, submittedAt: 0 });
+    return seats.get(key);
+  }
+  function scoreOf(value) {
+    return value === "" || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+  }
+
+  // 出缺席設定
+  var attendance = ss.getSheetByName("出缺席紀錄");
+  var settings = new Map();
+  if (attendance && attendance.getLastRow() > 1) {
+    attendance.getRange(2, 2, attendance.getLastRow() - 1, 4).getValues().forEach(function(row) {
+      var cls = String(row[0] || "").trim();
+      if (String(row[1] || "").trim() === "4-2" && isValidNervousClass(cls)) settings.set(cls, row);
+    });
+  }
+  settings.forEach(function(row, cls) {
+    var absent = nervousMembers(row[3]);
+    var count = Math.min(35, Math.max(0, Math.floor(Number(row[2]) || 0)));
+    for (var i = 1; i <= count; i++) seatEntry(cls, nervousSeat(i));
+    absent.forEach(function(seat) { seatEntry(cls, seat).absent = true; });
+  });
+
+  // 讀取 4-2 原始作答紀錄（個人＋小組混合表）
+  var rawRows = nervousRows(rawSheet);
+  rawRows.forEach(function(row) {
+    var cls = String(row[1] || "").trim();
+    if (!isValidNervousClass(cls)) return;
+    var rowMode = String(row[4] || "").trim();
+    var detail = nervousDetail(row[7]);
+    var isGroupRow = (rowMode === "group" || (detail && detail.groupNum && !detail.seat));
+    var tsMs = nervousSubmissionTime(row[0]) || 0;
+    var savedScore = scoreOf(row[5]);
+
+    if (isGroupRow) {
+      var gNumRaw = parseInt(String((detail && detail.groupNum) || row[2] || "").replace(/^'/, ""), 10);
+      var groupNum = (!isNaN(gNumRaw) && gNumRaw > 0) ? String(gNumRaw) : "";
+      if (!groupNum) return;
+      var memberSeats = nervousMembers((detail && detail.members) || String(row[3] || ""));
+      var missingInfo = getEndocrineGroupMissingInfo(detail, memberSeats);
+      var gScore = savedScore != null ? savedScore : scoreEndocrineGroup(detail).score;
+      memberSeats.forEach(function(seat) {
+        var entry = seatEntry(cls, seat);
+        entry.groups.set(groupNum, {
+          score: gScore,
+          complete: missingInfo.complete,
+          missingTasks: missingInfo.missingTasks,
+          unclaimedMembers: missingInfo.unclaimedMembers,
+          detail: detail
+        });
+        entry.submittedAt = Math.max(entry.submittedAt, tsMs);
+      });
+    } else {
+      var seat = nervousSeat(row[2]);
+      var name = String(row[3] || "").trim();
+      if (!seat || !name) return;
+      var entryI = seatEntry(cls, seat);
+      entryI.submittedAt = Math.max(entryI.submittedAt, tsMs);
+      var previous = entryI.names.get(name);
+      if (!previous || tsMs >= previous.tsMs || previous.score == null) {
+        entryI.names.set(name, { score: savedScore, detail: detail, tsMs: tsMs });
+      }
+    }
+  });
+
+  var header = ["最近留存繳交時間","班級","座號","姓名","採計平均","個人成績","小組成績","組別","狀態","個人作答紀錄","本人負責的小組作答"];
+  var rows = Array.from(seats.values()).sort(function(a, b) {
+    return a.cls.localeCompare(b.cls) || a.seat.localeCompare(b.seat);
+  }).map(function(entry) {
+    var names = Array.from(entry.names.keys());
+    var groups = Array.from(entry.groups.keys()).sort(function(a, b) { return Number(a) - Number(b); });
+    var individualEntry = names.length === 1 ? entry.names.get(names[0]) : null;
+    var groupEntry = groups.length === 1 && names.length <= 1 ? entry.groups.get(groups[0]) : null;
+    var individual = individualEntry ? individualEntry.score : null;
+    var group = groupEntry ? groupEntry.score : null;
+    var issues = [];
+    if (names.length > 1) issues.push("同座號多個姓名");
+    if (groups.length > 1) issues.push("組別重複");
+    if (entry.absent && (names.length || groups.length)) issues.push("請假／缺號有交卷");
+    var average = (!issues.length && !entry.absent && individual != null && group != null) ? (individual + group) / 2 : "";
+
+    var groupIncompleteNote = "";
+    if (groupEntry && groupEntry.complete === false) {
+      var parts = [];
+      if (groupEntry.missingTasks && groupEntry.missingTasks.length) parts.push("缺：" + groupEntry.missingTasks.join("、"));
+      if (groupEntry.unclaimedMembers && groupEntry.unclaimedMembers.length) parts.push("未認領：" + groupEntry.unclaimedMembers.join(","));
+      groupIncompleteNote = parts.length ? "（" + parts.join("｜") + "）" : "（尚有漏格）";
+    }
+
+    var status = issues.length ? "待核對：" + issues.join("、")
+      : entry.absent ? "請假／缺號"
+      : (average !== "" && !groupIncompleteNote) ? "已完成"
+      : (average !== "" && groupIncompleteNote) ? ("小組未全齊" + groupIncompleteNote)
+      : (individual == null && group == null) ? "待繳"
+      : individual == null ? ("待個人作答" + groupIncompleteNote)
+      : ("待小組完成" + groupIncompleteNote);
+    var submittedAt = entry.submittedAt
+      ? Utilities.formatDate(new Date(entry.submittedAt), "Asia/Taipei", "yyyy/MM/dd HH:mm") : "";
+
+    return [
+      submittedAt, entry.cls, entry.seat, names.join("／"), average,
+      individual != null ? individual : "", group != null ? group : "",
+      groups.join("／"), status,
+      individualEntry ? endocrineIndividualAnswers(individualEntry.detail) : "",
+      groupEntry ? endocrineAssignedAnswers(groupEntry.detail, entry.seat) : ""
+    ];
+  });
+
+  var summaryName = endocrineTeacherName();
+  var summary = ss.getSheetByName(summaryName);
+  if (!summary) {
+    summary = ss.insertSheet(summaryName, 1);
+  }
+  var needsFormat = (summary.getRange(1, 1).getValue() !== header[0] || summary.getRange(1, header.length).getValue() !== header[header.length - 1]);
+  if (needsFormat) {
+    var oldFilter = summary.getFilter();
+    var oldCriteria = [];
+    if (oldFilter) {
+      var fRange = oldFilter.getRange();
+      for (var col = fRange.getColumn(); col <= fRange.getLastColumn(); col++) {
+        var crit = oldFilter.getColumnFilterCriteria(col);
+        if (crit) oldCriteria.push([col, crit]);
+      }
+      oldFilter.remove();
+    }
+    formatNervousSummary(summary);
+    try {
+      var newFilter = summary.getRange(1, 1, Math.max(2, rows.length + 1), header.length).createFilter();
+      oldCriteria.forEach(function(pair) { newFilter.setColumnFilterCriteria(pair[0], pair[1]); });
+    } catch (e) {}
+  }
+
+  if (rows.length + 1 > summary.getMaxRows()) {
+    summary.insertRowsAfter(summary.getMaxRows(), rows.length + 1 - summary.getMaxRows());
+  }
+  var previousRows = summary.getLastRow();
+  summary.getRange(1, 1, rows.length + 1, header.length).setValues([header].concat(rows));
+  if (previousRows > rows.length + 1) {
+    summary.getRange(rows.length + 2, 1, previousRows - rows.length - 1, header.length).clearContent();
+  }
+  if (rawSheet && !rawSheet.isSheetHidden()) {
+    try { rawSheet.hideSheet(); } catch (e) {}
+  }
+}
+
+function refreshEndocrineSummary() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    updateEndocrineSummary(ss);
+    SpreadsheetApp.flush();
+    ss.toast("已更新單元 4-2 成績總覽表（個人＋小組採計平均）！", "📊 更新完成", 5);
+  } finally {
+    lock.releaseLock();
+  }
 }
