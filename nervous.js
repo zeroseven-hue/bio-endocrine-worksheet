@@ -463,6 +463,7 @@ function bindHumanViewerEvents() {
       } else if (targetTab === "tabTraffic") {
         document.getElementById("paneTraffic").classList.remove("hidden");
       }
+      saveGroupCloudDraft(true);
     });
   });
 
@@ -483,6 +484,7 @@ function bindHumanViewerEvents() {
 
 function switchCenterTask(center) {
   currentCenter = center;
+  saveGroupCloudDraft(true);
   // 熱點高亮切換
   document.querySelectorAll(".img-hotspot").forEach(s => {
     s.classList.toggle("active-target", s.dataset.center === center);
@@ -1284,6 +1286,7 @@ async function checkCloudGroupRosterAndWarn(forceRefresh = false) {
 
   // 2. 偵測目前選中的組別是否已有雲端紀錄
   if (selectedGroup) {
+    loadGroupCloudDraft(true);
     const existing = groups.find(g => String(g.groupNum) === String(selectedGroup));
     if (existing) {
       const existingMems = existing.members || [];
@@ -1412,6 +1415,15 @@ async function sendToGAS(payload, score, stepResults) {
         checkCloudGroupRosterAndWarn(true);
         return;
       }
+      if (result.status === "error" || result.verifiedInSheet === false) {
+        document.getElementById("scoreVal").textContent = "❌";
+        status.textContent = "⚠️ 雲端回讀驗證失敗！尚未入帳，請立刻再按一次送出！";
+        const line = document.getElementById("gasReceiptLine");
+        if (line) {
+          line.innerHTML = `<div style="padding:10px 12px; background:#fef2f2; border:2px solid #ef4444; border-radius:8px; color:#991b1b; font-weight:800; white-space:pre-line; line-height:1.6;">${result.message || "雲端試算表未能確認寫入成功，請重新送出或截圖通知老師手動補登！"}</div>`;
+        }
+        return;
+      }
       if (result.status !== "success") {
         status.textContent = result.message || "未能儲存，請向老師確認。";
         const line = document.getElementById("gasReceiptLine");
@@ -1424,17 +1436,20 @@ async function sendToGAS(payload, score, stepResults) {
       checkCloudGroupRosterAndWarn(true);
       document.getElementById("scoreVal").textContent = (result.recordedScore !== null && result.recordedScore !== undefined) ? result.recordedScore : "—";
       const line = document.getElementById("gasReceiptLine");
+      const verifiedBadgeHtml = result.verifiedInSheet === true
+        ? `<div style="margin-bottom:6px; padding:6px 10px; background:#dcfce7; border:1px solid #4ade80; border-radius:8px; color:#166534; font-weight:800; font-size:0.84rem;">☁️ 雲端試算表回讀驗證已入帳｜回執：${result.receiptId || "OK"}｜已存 ${result.verifiedTaskCount ?? "?"}/${result.totalTaskCount ?? 9} 項</div>`
+        : "";
       if (result.complete) {
         status.textContent = "🎉 小組 9 項任務全數完成！本組得分已登錄。";
         if (line) {
-          line.innerHTML = `<div style="padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">✅ 本組已全員認領並完成全部 9 項任務！${result.breakdown && result.breakdown.length ? '<br>' + result.breakdown.join("、") : ''}</div>`;
+          line.innerHTML = `${verifiedBadgeHtml}<div style="padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">✅ 本組已全員認領並完成全部 9 項任務！${result.breakdown && result.breakdown.length ? '<br>' + result.breakdown.join("、") : ''}</div>`;
         }
       } else {
         const missTasks = Array.isArray(result.missingTasks) ? result.missingTasks : [];
         const missMembers = Array.isArray(result.unclaimedMembers) ? result.unclaimedMembers : [];
         status.textContent = `⚠️ 本組答案已存檔（目前得分 ${result.recordedScore ?? 0} 分），但尚有缺漏未全齊！`;
         if (line) {
-          line.innerHTML = `
+          line.innerHTML = `${verifiedBadgeHtml}
             <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-weight:700; line-height:1.6;">
               ⚠️ <strong>請補齊以下缺漏後再按一次「送出本次小組作答」（同組他台平板亦可補交）：</strong><br>
               ${missTasks.length ? `• <strong>尚缺任務：</strong>${missTasks.join("、")}<br>` : ""}
@@ -1884,6 +1899,10 @@ function bindCloudDraftButtons() {
   const btnLoad = document.getElementById("btnLoadCloudDraft");
   if (btnSave) btnSave.addEventListener("click", () => saveCloudDraft(false));
   if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft(false));
+  const btnSaveG = document.getElementById("btnSaveGroupCloudDraft");
+  const btnLoadG = document.getElementById("btnLoadGroupCloudDraft");
+  if (btnSaveG) btnSaveG.addEventListener("click", () => saveGroupCloudDraft(false));
+  if (btnLoadG) btnLoadG.addEventListener("click", () => loadGroupCloudDraft(false));
 }
 
 function isIndividualFieldNonEmpty(val, key) {
@@ -2157,6 +2176,160 @@ async function loadCloudDraft(isAuto = false) {
       if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
       alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
     }
+  } finally {
+    if (!isAuto && btnLoad) btnLoad.disabled = false;
+  }
+}
+
+// ==================== 10. ☁️ 小組背景自動雲端暫存＋跨平板非破壞合併（4-1 v6.16） ====================
+let lastGroupDraftSyncAt41 = 0;
+let lastGroupDraftAutoLoadedKey41 = "";
+let isGroupDraftSyncing41 = false;
+
+function countLocalNervousGroupFilled(d) {
+  if (!d || typeof d !== "object") return 0;
+  let count = 0;
+  const centers = d.centers || {};
+  ["A", "B", "C", "D"].forEach(c => {
+    const item = centers[c] || {};
+    if (String(item.name || "").trim() || String(item.func || "").trim() || String(item.case || "").trim()) count++;
+  });
+  if (Object.keys(d.compare1 || {}).some(k => k !== "assignee" && String((d.compare1 || {})[k] || "").trim())) count++;
+  if (Object.keys(d.compare2 || {}).some(k => k !== "assignee" && String((d.compare2 || {})[k] || "").trim())) count++;
+  if (Object.keys(d.traffic || {}).some(k => k !== "t1_assignee" && k !== "t2_assignee" && String((d.traffic || {})[k] || "").trim())) count++;
+  return count;
+}
+
+function mergeNervousGroupLocalObjects(cloudObj, localObj) {
+  const c = (cloudObj && typeof cloudObj === "object") ? cloudObj : {};
+  const l = (localObj && typeof localObj === "object") ? localObj : {};
+  const out = JSON.parse(JSON.stringify(Object.keys(c).length ? c : l));
+  out.centers = out.centers || {};
+  out.compare1 = out.compare1 || {};
+  out.compare2 = out.compare2 || {};
+  out.traffic = out.traffic || {};
+
+  function mergeSection(dst, src) {
+    Object.keys(src || {}).forEach(k => {
+      const v = src[k];
+      if (Array.isArray(v)) {
+        if (v.length > 0) dst[k] = v;
+      } else if (v !== null && v !== undefined && String(v).trim() !== "") {
+        dst[k] = v;
+      }
+    });
+  }
+  ["A", "B", "C", "D"].forEach(cKey => {
+    out.centers[cKey] = out.centers[cKey] || {};
+    mergeSection(out.centers[cKey], (l.centers || {})[cKey]);
+  });
+  mergeSection(out.compare1, l.compare1);
+  mergeSection(out.compare2, l.compare2);
+  mergeSection(out.traffic, l.traffic);
+  if (l.class) out.class = l.class;
+  if (l.groupNum) out.groupNum = l.groupNum;
+  if (l.groupSize) out.groupSize = l.groupSize;
+  if (Array.isArray(l.members) && l.members.length >= 3) out.members = l.members;
+  return out;
+}
+
+async function saveGroupCloudDraft(isSilent = false) {
+  if (currentMode !== "group" || isGroupDraftSyncing41) return;
+  if (!GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  const cls = document.getElementById("groupClass")?.value || "";
+  const groupNum = document.getElementById("groupNum")?.value || "";
+  const members = getSelectedGroupMembers();
+  const statusEl = document.getElementById("groupCloudDraftStatus");
+
+  if (!cls || !groupNum || members.length < 3) {
+    if (!isSilent) alert("⚠️ 請先選好【班級、組別與至少 3 位組員座號】，再暫存小組進度！");
+    return;
+  }
+  if (isSilent && Date.now() - lastGroupDraftSyncAt41 < 20000) return;
+
+  const localGroupObj = saveGroupDraft() || {};
+  const filledCount = countLocalNervousGroupFilled(localGroupObj);
+  if (isSilent && filledCount === 0) return;
+
+  const btnSave = document.getElementById("btnSaveGroupCloudDraft");
+  if (!isSilent && btnSave) btnSave.disabled = true;
+  if (statusEl && !isSilent) statusEl.textContent = "⏳ 正在暫存小組進度到雲端...";
+
+  isGroupDraftSyncing41 = true;
+  try {
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "saveGroupDraft",
+        sheetId: "4-1",
+        studentClass: cls,
+        groupNum: groupNum,
+        members: members,
+        detailData: localGroupObj,
+        timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+      })
+    });
+    const data = await res.json();
+    lastGroupDraftSyncAt41 = Date.now();
+    if (data && data.status === "success") {
+      if (data.draftData) {
+        const merged = mergeNervousGroupLocalObjects(data.draftData, localGroupObj);
+        localStorage.setItem(STORAGE_KEY_GROUP, JSON.stringify(merged));
+      }
+      const hhmm = new Date().toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" });
+      const msg = `✅ 已於 ${hhmm} 雲端暫存第 ${groupNum} 組（已填 ${data.completedTasks ?? 0}/${data.totalTasks ?? 9} 項 · 預估 ${data.previewScore ?? 0} 分）`;
+      if (statusEl) statusEl.textContent = msg;
+      if (!isSilent) showToast(msg);
+    } else if (data && data.status === "locked") {
+      if (statusEl) statusEl.textContent = data.message || "🔒 目前為下課鎖定時段";
+      if (!isSilent) alert(data.message);
+    }
+  } catch (err) {
+    if (!isSilent && statusEl) statusEl.textContent = "⚠️ 小組雲端暫存失敗，資料仍安全保留於本機";
+  } finally {
+    isGroupDraftSyncing41 = false;
+    if (!isSilent && btnSave) btnSave.disabled = false;
+  }
+}
+
+async function loadGroupCloudDraft(isAuto = false) {
+  if (currentMode !== "group" || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  const cls = document.getElementById("groupClass")?.value || "";
+  const groupNum = document.getElementById("groupNum")?.value || "";
+  const statusEl = document.getElementById("groupCloudDraftStatus");
+  if (!cls || !groupNum) {
+    if (!isAuto) alert("⚠️ 請先選擇【班級與組別】！");
+    return;
+  }
+  const key = `${cls}_${groupNum}`;
+  if (isAuto && lastGroupDraftAutoLoadedKey41 === key) return;
+  if (isAuto) lastGroupDraftAutoLoadedKey41 = key;
+
+  const btnLoad = document.getElementById("btnLoadGroupCloudDraft");
+  if (!isAuto && btnLoad) btnLoad.disabled = true;
+  if (!isAuto && statusEl) statusEl.textContent = "⏳ 正在讀取小組雲端暫存...";
+  try {
+    const res = await fetch(`${GAS_URL}?action=getGroupDraft&sheetId=4-1&studentClass=${encodeURIComponent(cls)}&groupNum=${encodeURIComponent(groupNum)}`);
+    const data = await res.json();
+    if (data && data.status === "success" && data.hasDraft && data.draft && data.draft.draftData) {
+      const localObj = saveGroupDraft() || {};
+      const merged = mergeNervousGroupLocalObjects(data.draft.draftData, localObj);
+      merged.class = cls;
+      merged.groupNum = groupNum;
+      localStorage.setItem(STORAGE_KEY_GROUP, JSON.stringify(merged));
+      loadSavedData();
+      updateCenterNodeStatus();
+      const msg = `☁️ 已同步第 ${groupNum} 組雲端暫存（${data.draft.completedTasks ?? 0}/${data.draft.totalTasks ?? 9} 項 · 預估 ${data.draft.previewScore ?? 0} 分）`;
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg);
+    } else if (!isAuto) {
+      const noMsg = `ℹ️ 雲端目前查無【${cls} 班 第 ${groupNum} 組】的暫存進度。`;
+      if (statusEl) statusEl.textContent = noMsg;
+      alert(noMsg);
+    }
+  } catch (err) {
+    if (!isAuto && statusEl) statusEl.textContent = "⚠️ 無法讀取小組雲端暫存，請確認網路連線";
   } finally {
     if (!isAuto && btnLoad) btnLoad.disabled = false;
   }

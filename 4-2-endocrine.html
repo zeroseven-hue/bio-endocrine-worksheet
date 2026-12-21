@@ -150,6 +150,13 @@
             <!-- 動態生成組員下拉 -->
           </div>
           <div id="groupCloudRosterBanner" class="hidden" style="margin-top:0.75rem; padding:0.75rem 1rem; border-radius:12px; font-size:0.9rem; line-height:1.55;"></div>
+          <div id="groupCloudDraftBar" style="margin-top:0.65rem; padding:0.65rem 0.9rem; border-radius:12px; background:rgba(14,165,233,0.08); border:1.5px solid rgba(14,165,233,0.3); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
+            <span id="groupCloudDraftStatus" style="font-size:0.84rem; font-weight:700; color:#0369a1;">☁️ 小組雲端防掉單：切換分頁自動暫存，換平板也可接續填寫</span>
+            <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+              <button type="button" id="btnLoadGroupCloudDraft" style="padding:0.38rem 0.75rem; border-radius:8px; border:1.5px solid #0284c7; background:#fff; color:#0369a1; font-weight:800; font-size:0.82rem; cursor:pointer;">☁️ 載入小組暫存</button>
+              <button type="button" id="btnSaveGroupCloudDraft" style="padding:0.38rem 0.75rem; border-radius:8px; border:none; background:#0284c7; color:#fff; font-weight:800; font-size:0.82rem; cursor:pointer;">💾 暫存小組進度</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1580,7 +1587,7 @@
   <div class="cyber-toast" id="cyberToast"></div>
 
   <!-- 引入主腳本 (附帶版本號強制作廢舊快取) -->
-  <script src="game.js?v=6.15"></script>
+  <script src="game.js?v=6.16"></script>
 
 
 

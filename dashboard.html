@@ -588,6 +588,16 @@
       border: 2px solid #f59e0b;
       box-shadow: 0 2px 10px rgba(245, 158, 11, 0.14);
     }
+    .group-card.draft {
+      background: #fefce8;
+      border: 2px dashed #eab308;
+      box-shadow: 0 2px 8px rgba(234, 179, 8, 0.14);
+    }
+    .group-card.draft .group-score-badge {
+      background: #fef08a;
+      color: #854d0e;
+      border: 1px solid #facc15;
+    }
     .group-card.empty {
       background: #f8fafc;
       border: 1.5px dashed #cbd5e1;
@@ -670,6 +680,7 @@
     body.dark-mode .group-card.empty { background: #0f172a; border-color: #334155; color: #94a3b8; }
     body.dark-mode .group-card.complete { background: #052e16; border-color: #22c55e; }
     body.dark-mode .group-card.incomplete { background: #451a03; border-color: #f59e0b; }
+    body.dark-mode .group-card.draft { background: #422006; border-color: #eab308; }
     body.dark-mode .group-card-name { color: #f8fafc; }
     body.dark-mode .group-members-line { color: #cbd5e1; }
     body.dark-mode .group-missing-box { background: rgba(120, 53, 15, 0.6); color: #fde68a; }
@@ -971,6 +982,9 @@
         </div>
         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
           <small style="color: var(--text-muted); font-size: 0.82rem;">點擊任一組卡片可查看逐題作答與缺漏明細</small>
+          <button type="button" class="btn-action-teal" style="padding: 0.45rem 0.9rem; font-size: 0.86rem;" onclick="openManualGroupGradeModal()">
+            ✍️ 手動補登小組成績
+          </button>
           <button type="button" class="btn-action-amber" style="padding: 0.45rem 0.9rem; font-size: 0.86rem;" onclick="copyMissingGroupsToClipboard(this)">
             📋 複製未完成小組通報
           </button>
@@ -1039,6 +1053,54 @@
     </div>
   </div>
 
+  <!-- ✍️ 手動補登小組成績 Modal（支援一鍵帶入 4-1 同班分組名單） -->
+  <div id="manualGroupGradeModal" class="modal-overlay">
+    <div class="modal-content" style="max-width: 480px; text-align: left;">
+      <h3 style="font-size: 1.25rem; color: var(--dash-primary); font-weight: 800; margin-bottom: 0.4rem;">✍️ 手動補登小組成績</h3>
+      <p style="font-size: 0.84rem; color: var(--text-muted); margin-bottom: 0.95rem;">核對學生平板畫面後直接補登，系統將標記為「🟢 全齊」並即時重算全組成員平均！</p>
+
+      <div class="form-group" style="margin-bottom: 0.8rem;">
+        <label class="form-label">組別（1～8 組）</label>
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+          <select id="manualGroupNum" class="form-control" style="flex: 1; min-width: 120px;" onchange="onManualGroupNumChange()">
+            <option value="1">第 1 組</option>
+            <option value="2">第 2 組</option>
+            <option value="3">第 3 組</option>
+            <option value="4">第 4 組</option>
+            <option value="5">第 5 組</option>
+            <option value="6">第 6 組</option>
+            <option value="7">第 7 組</option>
+            <option value="8">第 8 組</option>
+          </select>
+          <button type="button" class="btn-action-teal" style="padding: 0.5rem 0.8rem; font-size: 0.82rem; white-space: nowrap;" onclick="load41RosterForManualGroup()">
+            📥 帶入 4-1 同班分組名單
+          </button>
+        </div>
+        <div id="manualGroupRosterHint" style="font-size: 0.78rem; color: #0369a1; font-weight: 700; margin-top: 0.35rem;"></div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0.8rem;">
+        <label class="form-label">組員座號（逗號分隔，如：05, 11, 20, 24）</label>
+        <input type="text" id="manualGroupMembers" class="form-control" placeholder="例如：05, 11, 20, 24">
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0.8rem;">
+        <label class="form-label">小組成績 (0~100)</label>
+        <input type="number" id="manualGroupScore" class="form-control" value="95" min="0" max="100">
+      </div>
+
+      <div class="form-group" style="margin-bottom: 1.15rem;">
+        <label class="form-label">補登備註</label>
+        <input type="text" id="manualGroupNote" class="form-control" value="教師核對平板畫面補登">
+      </div>
+
+      <div class="modal-actions" style="justify-content: flex-end;">
+        <button type="button" class="btn-secondary" onclick="closeManualGroupGradeModal()">取消</button>
+        <button type="button" id="btnSubmitManualGroupGrade" class="btn-action-primary" onclick="submitManualGroupGrade()">✅ 確認補登並同步總表</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 檢視作答詳情 Modal -->
   <div id="studentDetailModal" class="modal-overlay">
     <div class="modal-content" style="max-width: 600px; text-align: left;">
@@ -1060,8 +1122,10 @@
     let currentLiveRecords = [];
     let currentSeatDataMap = new Map();
     let currentGroupMap = new Map();     // groupNum ("1".."8") -> groupRecord
+    let currentGroupDraftMap = new Map(); // groupNum ("1".."8") -> groupDraft
     let currentSeatGroupMap = new Map(); // seatStr ("01".."35") -> [groupRecord, ...]
     let currentDraftMap = new Map();     // 跨節雲端暫存進度 (seat -> draft)
+    let cached41RosterByClass = new Map(); // class -> Map(groupNum -> members[])
     let isCurrentClassLocked = false;
     let absentSeatsSet = new Set();
     let currentNervousCohort = "";
@@ -1223,9 +1287,11 @@
         // 若老師正在開啟彈窗操作 (如裁決衝突、補登或密碼解鎖)，暫停自動刷新避免干擾
         const studentModal = document.getElementById('studentDetailModal');
         const manualModal = document.getElementById('manualGradeModal');
+        const manualGroupModal = document.getElementById('manualGroupGradeModal');
         const pinModal = document.getElementById('pinLockModal');
         const isModalOpen = (studentModal && studentModal.classList.contains('active')) ||
                             (manualModal && manualModal.classList.contains('active')) ||
+                            (manualGroupModal && manualGroupModal.classList.contains('active')) ||
                             (pinModal && !pinModal.classList.contains('hidden'));
 
         if (isModalOpen) {
@@ -1307,7 +1373,14 @@
 
           // 🧩 同步小組即時成績與缺漏明細（4-1 / 4-2）
           currentGroupMap = new Map();
+          currentGroupDraftMap = new Map();
           currentSeatGroupMap = new Map();
+          if (Array.isArray(data.groupDrafts)) {
+            data.groupDrafts.forEach(gd => {
+              const gdNum = String(gd.groupNum || '').replace(/^0+/, '').trim();
+              if (gdNum) currentGroupDraftMap.set(gdNum, gd);
+            });
+          }
           if (Array.isArray(data.groupRecords)) {
             data.groupRecords.forEach(g => {
               const gNum = String(g.groupNum || '').replace(/^0+/, '').trim();
@@ -1639,12 +1712,34 @@
       let submittedGroups = 0;
       let completeGroups = 0;
       let incompleteGroups = 0;
+      let draftGroups = 0;
 
       const cardsHtml = [];
       for (let g = 1; g <= 8; g++) {
         const gKey = String(g);
         const rec = currentGroupMap.get(gKey);
         if (!rec) {
+          const draftRec = currentGroupDraftMap.get(gKey);
+          if (draftRec) {
+            draftGroups++;
+            const dMembersText = (draftRec.members || []).length ? draftRec.members.join('、') + ' 號' : '未填組員';
+            const dTotal = draftRec.totalTasks ?? (unitVal === '4-1' ? 9 : 15);
+            const dDone = draftRec.completedTasks ?? 0;
+            cardsHtml.push(`
+              <div class="group-card clickable draft" onclick="showGroupDraftDetailModal('${gKey}')">
+                <div class="group-card-top">
+                  <span class="group-card-name">第 ${g} 組 🟡</span>
+                  <span class="group-score-badge">預估 ${draftRec.previewScore ?? 0} 分</span>
+                </div>
+                <div class="group-members-line">👥 ${dMembersText}</div>
+                <div class="group-missing-box">
+                  <div><strong>🟡 雲端暫存中：</strong>已填 ${dDone}/${dTotal} 項（尚未按正式送出）</div>
+                  <div style="font-size:0.72rem; margin-top:2px;">點擊可檢視明細並一鍵轉為正式成績</div>
+                </div>
+              </div>
+            `);
+            continue;
+          }
           cardsHtml.push(`
             <div class="group-card empty">
               <div class="group-card-top">
@@ -1699,7 +1794,156 @@
 
       grid.innerHTML = cardsHtml.join('');
       if (pill) {
-        pill.textContent = `已交 ${submittedGroups} 組｜🟢 全齊 ${completeGroups} 組${incompleteGroups > 0 ? `｜🟠 缺漏 ${incompleteGroups} 組` : ''}`;
+        pill.textContent = `已交 ${submittedGroups} 組｜🟢 全齊 ${completeGroups} 組${incompleteGroups > 0 ? `｜🟠 缺漏 ${incompleteGroups} 組` : ''}${draftGroups > 0 ? `｜🟡 暫存中 ${draftGroups} 組` : ''}`;
+      }
+    }
+
+    // 9.5B 🟡 點擊「暫存中」小組黃卡：檢視暫存內容並一鍵轉為正式小組成績
+    function showGroupDraftDetailModal(gKey) {
+      const draftRec = currentGroupDraftMap.get(String(gKey));
+      if (!draftRec) return;
+      const classVal = document.getElementById('selectClass')?.value || draftRec.studentClass || '';
+      const unitVal = document.getElementById('selectUnit')?.value || '';
+      const totalTasks = draftRec.totalTasks ?? (unitVal === '4-1' ? 9 : 15);
+      const completedTasks = draftRec.completedTasks ?? 0;
+      const missingTasks = Array.isArray(draftRec.missingTasks) ? draftRec.missingTasks : [];
+      const unclaimed = Array.isArray(draftRec.unclaimedMembers) ? draftRec.unclaimedMembers : [];
+
+      document.getElementById('modalDetailTitle').innerHTML =
+        `🟡 ${classVal} 班 第 ${gKey} 組 小組雲端暫存進度 <span style="color:#b45309;">（尚未正式送出）</span>`;
+
+      document.getElementById('modalDetailBody').innerHTML = `
+        <div style="background:#fefce8; border:2px solid #eab308; border-radius:10px; padding:0.85rem 1rem; margin-bottom:0.9rem; color:#854d0e; font-weight:700; line-height:1.6;">
+          <div>👥 <strong>組員座號：</strong>${(draftRec.members || []).join('、') || '未填'} 號</div>
+          <div>📊 <strong>暫存進度：</strong>已填 ${completedTasks}/${totalTasks} 項｜預估分數：<b>${draftRec.previewScore ?? 0} 分</b></div>
+          ${missingTasks.length ? `<div style="margin-top:4px;">⚠️ <strong>尚缺項目：</strong>${missingTasks.join('、')}</div>` : '<div style="color:#15803d; margin-top:4px;">✅ 所有任務皆已填齊！</div>'}
+          ${unclaimed.length ? `<div>👤 <strong>尚未認領組員：</strong>${unclaimed.join('、')} 號</div>` : ''}
+          <div style="margin-top:10px;">
+            <button type="button" onclick="promoteGroupDraftFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.55rem 1rem; border:none; border-radius:8px; background:#059669; color:#fff; font-weight:800; font-size:0.9rem; cursor:pointer;">
+              ✅ 一鍵轉為正式小組成績（採計 ${draftRec.previewScore ?? 0} 分）
+            </button>
+          </div>
+        </div>
+        <div style="font-size:0.83rem; color:#64748b;">最後暫存時間：${draftRec.timestamp || '無'}</div>
+      `;
+      document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    async function promoteGroupDraftFromDashboard(classVal, unitVal, groupNum, btnEl) {
+      if (!confirm(`確定要將【${classVal} 班 第 ${groupNum} 組】的雲端暫存轉為正式小組成績嗎？`)) return;
+      const orig = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ 轉換寫入中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'promoteGroupDraft',
+            sheetId: unitVal,
+            studentClass: classVal,
+            groupNum: groupNum
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '轉換完成！');
+        if (data.status === 'success') {
+          document.getElementById('studentDetailModal').classList.remove('active');
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 轉換失敗，請確認網路連線後再試。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+
+    // 9.5C ✍️ 手動補登小組成績 Modal 控制與一鍵帶入 4-1 分組名單
+    function openManualGroupGradeModal() {
+      const unitVal = document.getElementById('selectUnit')?.value || '';
+      if (unitVal !== '4-1' && unitVal !== '4-2') {
+        alert('目前僅支援 4-1 與 4-2 小組成績補登。');
+        return;
+      }
+      document.getElementById('manualGroupGradeModal').classList.add('active');
+      onManualGroupNumChange();
+    }
+    function closeManualGroupGradeModal() {
+      document.getElementById('manualGroupGradeModal').classList.remove('active');
+    }
+    function onManualGroupNumChange() {
+      const classVal = document.getElementById('selectClass')?.value || '';
+      const gNum = String(document.getElementById('manualGroupNum')?.value || '').trim();
+      const map = cached41RosterByClass.get(classVal);
+      if (map && map.has(gNum)) {
+        document.getElementById('manualGroupMembers').value = map.get(gNum).join(', ');
+      }
+    }
+    async function load41RosterForManualGroup() {
+      const classVal = document.getElementById('selectClass')?.value || '';
+      const hint = document.getElementById('manualGroupRosterHint');
+      if (!classVal) return;
+      if (hint) hint.textContent = '⏳ 正在讀取 4-1 同班分組名單...';
+      try {
+        const res = await fetch(`${COURSE_CONFIG.gasEndpoint}?action=getGroupRoster&sheetId=4-1&studentClass=${encodeURIComponent(classVal)}`);
+        const data = await res.json();
+        if (data && data.status === 'success' && Array.isArray(data.groups) && data.groups.length > 0) {
+          const gMap = new Map();
+          data.groups.forEach(g => {
+            const gn = String(g.groupNum || '').replace(/^0+/, '').trim();
+            if (gn && Array.isArray(g.members) && g.members.length > 0) gMap.set(gn, g.members);
+          });
+          cached41RosterByClass.set(classVal, gMap);
+          const keys = Array.from(gMap.keys()).sort((a, b) => Number(a) - Number(b));
+          if (hint) hint.textContent = `✅ 已載入 ${classVal} 班 4-1 分組（第 ${keys.join('、')} 組），切換組別會自動填入組員！`;
+          onManualGroupNumChange();
+        } else {
+          if (hint) hint.textContent = `ℹ️ ${classVal} 班目前查無 4-1 分組名單，請手動輸入組員座號。`;
+        }
+      } catch (e) {
+        if (hint) hint.textContent = '⚠️ 無法讀取 4-1 分組名單，請確認網路連線。';
+      }
+    }
+    async function submitManualGroupGrade() {
+      const classVal = document.getElementById('selectClass')?.value || '';
+      const unitVal = document.getElementById('selectUnit')?.value || '';
+      const groupNum = document.getElementById('manualGroupNum')?.value || '';
+      const members = document.getElementById('manualGroupMembers')?.value.trim() || '';
+      const score = Number(document.getElementById('manualGroupScore')?.value);
+      const note = document.getElementById('manualGroupNote')?.value.trim() || '教師核對平板畫面補登';
+      if (!members) { alert('請填寫組員座號（例如：05, 11, 20, 24）！'); return; }
+      if (!Number.isFinite(score) || score < 0 || score > 100) { alert('請輸入 0～100 之間的有效分數！'); return; }
+
+      const btn = document.getElementById('btnSubmitManualGroupGrade');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ 寫入驗證中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'manualGroupGrade',
+            sheetId: unitVal,
+            studentClass: classVal,
+            groupNum: groupNum,
+            members: members,
+            score: score,
+            note: note
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '補登完成！');
+        if (data.status === 'success') {
+          closeManualGroupGradeModal();
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 補登失敗，請確認網路連線後重試。');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
       }
     }
 
@@ -1728,7 +1972,14 @@
            </div>`;
 
       let taskTableHtml = '';
-      if (unitVal === '4-1') {
+      if (rec.detail && rec.detail.manual === true) {
+        taskTableHtml = `
+          <div style="background:#ecfdf5; border:1.5px solid #86efac; border-radius:10px; padding:0.85rem 1rem; color:#065f46; font-weight:700; line-height:1.6;">
+            <div>✍️ 本組為教師核對後<strong>手動補登之正式小組成績</strong>（系統已標記為 🟢 全齊）</div>
+            <div style="margin-top:4px;">📝 補登備註：${rec.detail.note || '教師核對平板畫面補登'}</div>
+          </div>
+        `;
+      } else if (unitVal === '4-1') {
         const taskDefs = [
           { id: 'A', label: '任務一：中樞 A（大腦）' },
           { id: 'B', label: '任務一：中樞 B（小腦）' },

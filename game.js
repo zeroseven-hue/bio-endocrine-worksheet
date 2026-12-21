@@ -466,6 +466,7 @@ function bindHumanViewerEvents() {
       } else if (targetTab === "tabMovies") {
         document.getElementById("paneMovies").classList.remove("hidden");
       }
+      saveGroupCloudDraft(true);
     });
   });
 
@@ -503,6 +504,7 @@ function bindHumanViewerEvents() {
 
 function switchGlandTask(gland) {
   currentGland = gland;
+  saveGroupCloudDraft(true);
   // 熱點與快捷鈕高亮切換
   document.querySelectorAll(".img-hotspot").forEach(s => {
     s.classList.toggle("active-target", s.dataset.gland === gland);
@@ -1496,6 +1498,7 @@ async function checkCloudGroupRosterAndWarn(forceRefresh = false) {
   }
 
   if (selectedGroup) {
+    loadGroupCloudDraft(true);
     const existing = groups.find(g => String(g.groupNum) === String(selectedGroup));
     if (existing) {
       const existingMems = existing.members || [];
@@ -1633,7 +1636,16 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
         return;
       }
 
-      // 🚫 組別衝突或組員已在其他組別（未覆蓋、未計入）
+      // 🚫 組別衝突、組員已在其他組別或回讀驗證失敗（未覆蓋、未計入）
+      if (data && (data.status === "error" || data.verifiedInSheet === false)) {
+        scoreVal.textContent = "❌";
+        scoreStatus.textContent = "⚠️ 雲端回讀驗證失敗！尚未入帳，請立刻再按一次送出！";
+        if (line) {
+          line.innerHTML = `<div style="padding:10px 12px; background:#fef2f2; border:2px solid #ef4444; border-radius:8px; color:#991b1b; font-weight:800; white-space:pre-line; line-height:1.6;">${data.message || "雲端試算表未能確認寫入成功，請重新送出或截圖通知老師手動補登！"}</div>`;
+        }
+        return;
+      }
+
       if (data && (data.status === "member_in_other_group" || data.status === "warning")) {
         scoreVal.textContent = "⚠️";
         scoreStatus.textContent = "⚠️ 偵測到組別衝突，本次尚未送出！";
@@ -1694,17 +1706,20 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
       if (payload.mode === "group") {
         scoreVal.textContent = finalScoreShown;
         checkCloudGroupRosterAndWarn(true);
+        const verifiedBadgeHtml = (data && data.verifiedInSheet === true)
+          ? `<div style="margin-bottom:6px; padding:6px 10px; background:#dcfce7; border:1px solid #4ade80; border-radius:8px; color:#166534; font-weight:800; font-size:0.84rem;">☁️ 雲端試算表回讀驗證已入帳｜回執：${data.receiptId || "OK"}｜已存 ${data.verifiedTaskCount ?? "?"}/${data.totalTaskCount ?? 15} 項</div>`
+          : "";
         if (data && data.complete) {
           scoreStatus.textContent = `🎉 全組 15 項任務已合併全齊！目前得分 ${finalScoreShown} 分`;
           if (line) {
-            line.innerHTML = `<div style="padding:10px 12px; background:#ecfdf5; border:1.5px solid #86efac; border-radius:8px; color:#065f46; font-weight:700; line-height:1.55;">✅ 本組已全員認領並完成全部 15 項任務！${Array.isArray(data.breakdown) && data.breakdown.length ? '<br>' + data.breakdown.join('、') : ''}</div>`;
+            line.innerHTML = `${verifiedBadgeHtml}<div style="padding:10px 12px; background:#ecfdf5; border:1.5px solid #86efac; border-radius:8px; color:#065f46; font-weight:700; line-height:1.55;">✅ 本組已全員認領並完成全部 15 項任務！${Array.isArray(data.breakdown) && data.breakdown.length ? '<br>' + data.breakdown.join('、') : ''}</div>`;
           }
         } else {
           const mTasks = Array.isArray(data && data.missingTasks) ? data.missingTasks : [];
           const mUnclaimed = Array.isArray(data && data.unclaimedMembers) ? data.unclaimedMembers : [];
           scoreStatus.textContent = `✅ 已自動合併全組答案（目前實得 ${finalScoreShown} 分），尚有缺漏待補齊`;
           if (line) {
-            line.innerHTML = `
+            line.innerHTML = `${verifiedBadgeHtml}
               <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-weight:700; line-height:1.6;">
                 ${mUnclaimed.length ? `• <strong>全組尚未認領任何題目的組員：</strong>${mUnclaimed.join("、")} 號<br>` : ""}
                 ${mTasks.length ? `• <strong>全組目前尚缺（共 ${mTasks.length} 項）：</strong>${mTasks.join("、")}<br>` : ""}
@@ -1957,6 +1972,10 @@ function bindCloudDraftButtons() {
   const btnLoad = document.getElementById("btnLoadCloudDraft");
   if (btnSave) btnSave.addEventListener("click", () => saveCloudDraft(false));
   if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft(false));
+  const btnSaveG = document.getElementById("btnSaveGroupCloudDraft");
+  const btnLoadG = document.getElementById("btnLoadGroupCloudDraft");
+  if (btnSaveG) btnSaveG.addEventListener("click", () => saveGroupCloudDraft(false));
+  if (btnLoadG) btnLoadG.addEventListener("click", () => loadGroupCloudDraft(false));
 }
 
 function isIndividualFieldNonEmpty(val) {
@@ -2225,6 +2244,168 @@ async function loadCloudDraft(isAuto = false) {
       if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
       alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
     }
+  } finally {
+    if (!isAuto && btnLoad) btnLoad.disabled = false;
+  }
+}
+
+// ==================== 10. ☁️ 小組背景自動雲端暫存＋跨平板非破壞合併（4-2 v6.16） ====================
+let lastGroupDraftSyncAt42 = 0;
+let lastGroupDraftAutoLoadedKey42 = "";
+let isGroupDraftSyncing42 = false;
+
+function countLocalEndocrineGroupFilled(d) {
+  if (!d || typeof d !== "object") return 0;
+  let count = 0;
+  const glands = d.glands || {};
+  ["A", "B", "C", "D", "E", "F"].forEach(g => {
+    const item = glands[g] || {};
+    if (String(item.name || "").trim() || String(item.hormone || "").trim() || String(item.disease || "").trim()) count++;
+  });
+  const enz = d.compareEnzyme || {};
+  if (["same", "enz_duct", "hor_duct", "enz_transport", "hor_transport", "enz_func", "hor_func"].some(k => String(enz[k] || "").trim())) count++;
+  const cmp = d.compareNervous || d.compare || {};
+  if (["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"].some(k => String(cmp[k] || "").trim())) count++;
+  const mv = d.movies || {};
+  if (["m1_disease", "m1_cause", "m1_reason", "m2_diff", "m3_symptom", "m3_calcium_reason", "m4_hormone", "m4_location", "m5_disease", "m5_reason", "m6_reason_select", "m6_drug", "group_empathy_essay"].some(k => String(mv[k] || "").trim())) count++;
+  if ((Array.isArray(mv.m2_symptoms) && mv.m2_symptoms.length > 0) || (Array.isArray(mv.m4_responses) && mv.m4_responses.length > 0)) count++;
+  return count;
+}
+
+function mergeEndocrineGroupLocalObjects(cloudObj, localObj) {
+  const c = (cloudObj && typeof cloudObj === "object") ? cloudObj : {};
+  const l = (localObj && typeof localObj === "object") ? localObj : {};
+  const out = JSON.parse(JSON.stringify(Object.keys(c).length ? c : l));
+  out.glands = out.glands || {};
+  out.compareEnzyme = out.compareEnzyme || {};
+  out.compareNervous = out.compareNervous || {};
+  out.movies = out.movies || {};
+
+  function mergeSection(dst, src) {
+    Object.keys(src || {}).forEach(k => {
+      const v = src[k];
+      if (Array.isArray(v)) {
+        if (v.length > 0) dst[k] = v;
+      } else if (v !== null && v !== undefined && String(v).trim() !== "") {
+        dst[k] = v;
+      }
+    });
+  }
+  ["A", "B", "C", "D", "E", "F"].forEach(g => {
+    out.glands[g] = out.glands[g] || {};
+    mergeSection(out.glands[g], (l.glands || {})[g]);
+  });
+  mergeSection(out.compareEnzyme, l.compareEnzyme);
+  mergeSection(out.compareNervous, l.compareNervous || l.compare);
+  mergeSection(out.movies, l.movies);
+  if (l.class) out.class = l.class;
+  if (l.groupNum) out.groupNum = l.groupNum;
+  if (l.groupSize) out.groupSize = l.groupSize;
+  if (Array.isArray(l.members) && l.members.length >= 3) out.members = l.members;
+  return out;
+}
+
+async function saveGroupCloudDraft(isSilent = false) {
+  if (currentMode !== "group" || isGroupDraftSyncing42) return;
+  if (!GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  const cls = document.getElementById("groupClass")?.value || "";
+  const groupNum = document.getElementById("groupNum")?.value || "";
+  const members = getSelectedGroupMembers();
+  const statusEl = document.getElementById("groupCloudDraftStatus");
+
+  if (!cls || !groupNum || members.length < 3) {
+    if (!isSilent) alert("⚠️ 請先選好【班級、組別與至少 3 位組員座號】，再暫存小組進度！");
+    return;
+  }
+  if (isSilent && Date.now() - lastGroupDraftSyncAt42 < 20000) return;
+
+  saveCurrentData();
+  let localGroupObj = {};
+  try { localGroupObj = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "{}"); } catch (e) {}
+  const filledCount = countLocalEndocrineGroupFilled(localGroupObj);
+  if (isSilent && filledCount === 0) return;
+
+  const btnSave = document.getElementById("btnSaveGroupCloudDraft");
+  if (!isSilent && btnSave) btnSave.disabled = true;
+  if (statusEl && !isSilent) statusEl.textContent = "⏳ 正在暫存小組進度到雲端...";
+
+  isGroupDraftSyncing42 = true;
+  try {
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "saveGroupDraft",
+        sheetId: "4-2",
+        studentClass: cls,
+        groupNum: groupNum,
+        members: members,
+        detailData: localGroupObj,
+        timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
+      })
+    });
+    const data = await res.json();
+    lastGroupDraftSyncAt42 = Date.now();
+    if (data && data.status === "success") {
+      if (data.draftData) {
+        const merged = mergeEndocrineGroupLocalObjects(data.draftData, localGroupObj);
+        localStorage.setItem(STORAGE_KEY_GROUP, JSON.stringify(merged));
+      }
+      const hhmm = new Date().toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit" });
+      const msg = `✅ 已於 ${hhmm} 雲端暫存第 ${groupNum} 組（已填 ${data.completedTasks ?? 0}/${data.totalTasks ?? 15} 項 · 預估 ${data.previewScore ?? 0} 分）`;
+      if (statusEl) statusEl.textContent = msg;
+      if (!isSilent) showToast(msg);
+    } else if (data && data.status === "locked") {
+      if (statusEl) statusEl.textContent = data.message || "🔒 目前為下課鎖定時段";
+      if (!isSilent) alert(data.message);
+    }
+  } catch (err) {
+    if (!isSilent && statusEl) statusEl.textContent = "⚠️ 小組雲端暫存失敗，資料仍安全保留於本機";
+  } finally {
+    isGroupDraftSyncing42 = false;
+    if (!isSilent && btnSave) btnSave.disabled = false;
+  }
+}
+
+async function loadGroupCloudDraft(isAuto = false) {
+  if (currentMode !== "group" || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  const cls = document.getElementById("groupClass")?.value || "";
+  const groupNum = document.getElementById("groupNum")?.value || "";
+  const statusEl = document.getElementById("groupCloudDraftStatus");
+  if (!cls || !groupNum) {
+    if (!isAuto) alert("⚠️ 請先選擇【班級與組別】！");
+    return;
+  }
+  const key = `${cls}_${groupNum}`;
+  if (isAuto && lastGroupDraftAutoLoadedKey42 === key) return;
+  if (isAuto) lastGroupDraftAutoLoadedKey42 = key;
+
+  const btnLoad = document.getElementById("btnLoadGroupCloudDraft");
+  if (!isAuto && btnLoad) btnLoad.disabled = true;
+  if (!isAuto && statusEl) statusEl.textContent = "⏳ 正在讀取小組雲端暫存...";
+  try {
+    const res = await fetch(`${GAS_URL}?action=getGroupDraft&sheetId=4-2&studentClass=${encodeURIComponent(cls)}&groupNum=${encodeURIComponent(groupNum)}`);
+    const data = await res.json();
+    if (data && data.status === "success" && data.hasDraft && data.draft && data.draft.draftData) {
+      saveCurrentData();
+      let localObj = {};
+      try { localObj = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "{}"); } catch (e) {}
+      const merged = mergeEndocrineGroupLocalObjects(data.draft.draftData, localObj);
+      merged.class = cls;
+      merged.groupNum = groupNum;
+      localStorage.setItem(STORAGE_KEY_GROUP, JSON.stringify(merged));
+      loadSavedData();
+      updateGlandNodeStatus();
+      const msg = `☁️ 已同步第 ${groupNum} 組雲端暫存（${data.draft.completedTasks ?? 0}/${data.draft.totalTasks ?? 15} 項 · 預估 ${data.draft.previewScore ?? 0} 分）`;
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg);
+    } else if (!isAuto) {
+      const noMsg = `ℹ️ 雲端目前查無【${cls} 班 第 ${groupNum} 組】的暫存進度。`;
+      if (statusEl) statusEl.textContent = noMsg;
+      alert(noMsg);
+    }
+  } catch (err) {
+    if (!isAuto && statusEl) statusEl.textContent = "⚠️ 無法讀取小組雲端暫存，請確認網路連線";
   } finally {
     if (!isAuto && btnLoad) btnLoad.disabled = false;
   }
