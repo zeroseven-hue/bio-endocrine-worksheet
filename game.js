@@ -458,8 +458,8 @@ function bindHumanViewerEvents() {
     });
   });
 
-  // 課本標準解剖圖科技熱點按鈕點擊
-  const hotspots = document.querySelectorAll(".img-hotspot");
+  // 課本標準解剖圖科技熱點按鈕與快捷列點擊
+  const hotspots = document.querySelectorAll(".img-hotspot, .gland-quick-btn");
   hotspots.forEach(spot => {
     spot.addEventListener("click", () => {
       const gland = spot.dataset.gland;
@@ -492,9 +492,17 @@ function bindHumanViewerEvents() {
 
 function switchGlandTask(gland) {
   currentGland = gland;
-  // 熱點高亮切換
+  // 熱點與快捷鈕高亮切換
   document.querySelectorAll(".img-hotspot").forEach(s => {
     s.classList.toggle("active-target", s.dataset.gland === gland);
+  });
+  document.querySelectorAll(".gland-quick-btn").forEach(btn => {
+    const isActive = btn.dataset.gland === gland;
+    btn.classList.toggle("active-target", isActive);
+    const isDone = btn.dataset.done === "1";
+    btn.style.background = isActive ? "#0284c7" : (isDone ? "#ecfdf5" : "#ffffff");
+    btn.style.color = isActive ? "#ffffff" : (isDone ? "#065f46" : "#334155");
+    btn.style.borderColor = isActive ? "#0284c7" : (isDone ? "#34d399" : "#cbd5e1");
   });
   // SVG 節點高亮切換 (如存在)
   document.querySelectorAll(".gland-target-node").forEach(n => {
@@ -529,6 +537,14 @@ function updateGlandNodeStatus() {
     }
     if (node) {
       node.classList.toggle("completed", !!isComplete);
+    }
+    const quickBtn = document.querySelector(`.gland-quick-btn[data-gland="${g}"]`);
+    if (quickBtn) {
+      quickBtn.dataset.done = isComplete ? "1" : "0";
+      const isActive = quickBtn.classList.contains("active-target");
+      quickBtn.style.background = isActive ? "#0284c7" : (isComplete ? "#ecfdf5" : "#ffffff");
+      quickBtn.style.color = isActive ? "#ffffff" : (isComplete ? "#065f46" : "#334155");
+      quickBtn.style.borderColor = isActive ? "#0284c7" : (isComplete ? "#34d399" : "#cbd5e1");
     }
   });
 }
@@ -1131,10 +1147,7 @@ function handleSubmitGroup() {
   });
 
   const missingMembers = members.filter(m => !claimedAssignees.includes(m));
-  if (missingMembers.length > 0) {
-    alert(`⚠️ 小組責任分工防呆：\n座號【 ${missingMembers.join("、 ")} 】同學尚未認領任何題目！\n\n請讓每位組員都認領至少 1 個腺體任務、比較表或電影探討題，共同參與作答。`);
-    return;
-  }
+  // 不再硬擋整組無法送出分數；改於送出前確認視窗與結果視窗明確列出未認領組員提醒補齊！
 
   // 1.5 🔍 小組重複繳交防呆確認 (純前端本地檢查，0 延遲、0 伺服器負擔)
   const existingGroupSubmission = localStorage.getItem(STORAGE_KEY_SUBMIT_GROUP);
@@ -1298,8 +1311,9 @@ function handleSubmitGroup() {
   });
   if (!groupEmpathy) missingTasks42.push("任務三-M7小組宣言(未填)");
 
-  groupDetailObj.complete = missingTasks42.length === 0;
+  groupDetailObj.complete = missingTasks42.length === 0 && missingMembers.length === 0;
   groupDetailObj.missingTasks = missingTasks42;
+  groupDetailObj.unclaimedMembers = missingMembers;
 
   const doFinalGroupSubmit42 = () => {
     const payload = {
@@ -1317,15 +1331,17 @@ function handleSubmitGroup() {
       detailData: groupDetailObj,
       timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
     };
-    sendToGAS(payload, score, null, { missingTasks: missingTasks42, complete: missingTasks42.length === 0 });
+    sendToGAS(payload, score, null, { missingTasks: missingTasks42, unclaimedMembers: missingMembers, complete: groupDetailObj.complete });
   };
 
-  openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks42, doFinalGroupSubmit42);
+  openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks42, missingMembers, doFinalGroupSubmit42);
 }
 
 /** 🧩 4-2 高對比小組送出前確認視窗（確認班級、第幾組、組員與缺漏明細） */
-function openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks, onConfirmed) {
+function openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks, unclaimedMembers, onConfirmed) {
   const modal = document.getElementById("groupIdentityConfirmModal");
+  const missingList = Array.isArray(missingTasks) ? missingTasks : [];
+  const unclaimedList = Array.isArray(unclaimedMembers) ? unclaimedMembers : [];
   if (!modal) {
     if (confirm(`請確認：${cls} 班 第 ${groupNum} 組（組員：${members.join("、")}），確定送出嗎？`)) onConfirmed();
     return;
@@ -1335,14 +1351,14 @@ function openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks, o
   document.getElementById("confirmGroupMembersDisplay").textContent = members.join("、") + " 號";
 
   const box = document.getElementById("confirmGroupCheckBox");
-  if (missingTasks.length === 0) {
+  if (missingList.length === 0 && unclaimedList.length === 0) {
     box.innerHTML = `<div style="padding:10px 12px; background:#ecfdf5; border:1.5px solid #86efac; border-radius:10px; color:#065f46; font-weight:700;">🌟 本組全部 15 項任務皆已填寫完整且全員皆有認領！</div>`;
   } else {
     box.innerHTML = `
       <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px; color:#92400e;">
-        <div style="font-weight:800; margin-bottom:4px;">⚠️ 目前尚有以下 ${missingTasks.length} 個部分未完成：</div>
-        <div>• ${missingTasks.join("<br>• ")}</div>
-        <div style="margin-top:6px; font-size:0.82rem; color:#78350f;">👉 建議按「回去補題」補齊後再交；若確定先送出目前進度，請按確認送出。</div>
+        ${unclaimedList.length ? `<div style="font-weight:800; margin-bottom:4px; color:#b45309;">👤 尚未認領題目的組員：${unclaimedList.join("、")} 號</div>` : ""}
+        ${missingList.length ? `<div style="font-weight:800; margin-bottom:4px;">⚠️ 目前尚有以下 ${missingList.length} 個部分未完成：</div><div>• ${missingList.join("<br>• ")}</div>` : ""}
+        <div style="margin-top:6px; font-size:0.8rem; color:#78350f;">👉 若要補齊可按左邊「回去補題」；若要先把目前作答與分數送給老師，直接按右邊「確認是這組，正式送出」！</div>
       </div>
     `;
   }
@@ -1499,13 +1515,15 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
   // 🙈 防抄襲診斷：只提示哪幾關有錯、絕不印出標準答案文字；小組模式額外顯示缺漏項目
   let diagHtml = "";
   if (payload.mode === "group" && groupCheck) {
+    const missTasksRes = Array.isArray(groupCheck.missingTasks) ? groupCheck.missingTasks : [];
+    const unclaimedRes = Array.isArray(groupCheck.unclaimedMembers) ? groupCheck.unclaimedMembers : [];
     if (groupCheck.complete) {
-      diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！小組全部 15 項任務皆已填寫完整！</div>`;
-    } else if (Array.isArray(groupCheck.missingTasks) && groupCheck.missingTasks.length > 0) {
+      diagHtml = `<div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-weight:700;">🌟 太棒了！小組全部 15 項任務皆已填寫完整且全員皆已認領！</div>`;
+    } else if (missTasksRes.length > 0 || unclaimedRes.length > 0) {
       diagHtml = `
         <div style="margin-top:8px; padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-size:0.88rem; line-height:1.55;">
-          <strong>⚠️ 本組目前尚缺以下 ${groupCheck.missingTasks.length} 項（補齊後可再次送出更新）：</strong><br>
-          ${groupCheck.missingTasks.map(t => `• ${t}`).join("<br>")}
+          ${unclaimedRes.length ? `<strong>👤 尚未認領題目的組員：</strong>${unclaimedRes.join("、")} 號<br>` : ""}
+          ${missTasksRes.length ? `<strong>⚠️ 本組目前尚缺以下 ${missTasksRes.length} 項（補齊後可再次送出更新）：</strong><br>${missTasksRes.map(t => `• ${t}`).join("<br>")}` : ""}
         </div>
       `;
     }
@@ -1534,19 +1552,17 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
   let isHandled = false;
   const timeoutId = setTimeout(() => {
     if (!isHandled) {
-      isHandled = true;
-      scoreStatus.textContent = "⚠️ 學校 Wi-Fi 塞車延遲，成績已為您快照備份！";
+      scoreStatus.textContent = "⏳ 網路較慢，仍在背景為您同步成績（請勿關閉視窗）...";
       const line = document.getElementById("gasReceiptLine");
       if (line) {
         line.innerHTML = `
           <div style="padding:8px; background:#fef3c7; border-radius:6px; color:#92400e;">
-            <strong>備援通報：</strong>校園網路稍有雍塞，您的成績 (${score}分) 已安全快照留存於此平板中。<br>
-            請直接向任課生物老師出示本畫面進行手動核對登記即可！
+            <strong>網路較慢提醒：</strong>系統仍在背景上傳成績 (${score}分)，請稍候幾秒鐘；若畫面一直未更新，可向老師出示本畫面核對！
           </div>
         `;
       }
     }
-  }, 8000);
+  }, 15000);
 
   if (!GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") {
     setTimeout(() => {
@@ -1565,7 +1581,6 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
     .then(res => res.json())
     .then(data => {
       clearTimeout(timeoutId);
-      if (isHandled) return;
       isHandled = true;
       const line = document.getElementById("gasReceiptLine");
 
