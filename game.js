@@ -1147,22 +1147,7 @@ function handleSubmitGroup() {
   });
 
   const missingMembers = members.filter(m => !claimedAssignees.includes(m));
-  // 不再硬擋整組無法送出分數；改於送出前確認視窗與結果視窗明確列出未認領組員提醒補齊！
-
-  // 1.5 🔍 小組重複繳交防呆確認 (純前端本地檢查，0 延遲、0 伺服器負擔)
-  const existingGroupSubmission = localStorage.getItem(STORAGE_KEY_SUBMIT_GROUP);
-  if (existingGroupSubmission) {
-    try {
-      const prev = JSON.parse(existingGroupSubmission);
-      const prevScore = (prev.score !== undefined) ? `${prev.score} 分` : "已計分";
-      const confirmResubmit = confirm(
-        `⚠️ 系統提示：\n\n本組先前已經繳交過囉！（成績：${prevScore}）\n\n全組確定要重新送出，並以「最新的統整結果與分數」覆蓋原本的紀錄嗎？`
-      );
-      if (!confirmResubmit) {
-        return; // 小組取消送出，終止後續動作
-      }
-    } catch (e) {}
-  }
+  // 支援多台平板分工填寫後自動合併：不再於前端硬擋未認領組員或重複彈確認！
 
   // 小組客觀題計分（任務一 30分 + 任務二 30分 + 任務三 40分 = 100分滿分）
   let score = 0;
@@ -1311,6 +1296,34 @@ function handleSubmitGroup() {
   });
   if (!groupEmpathy) missingTasks42.push("任務三-M7小組宣言(未填)");
 
+  // 檢查本台平板是否至少填寫了 1 項任務，且本台有作答的任務皆已選好認領組員（除 M7 宣言外）
+  const localTaskChecks = [
+    { label: "任務一-腺體A", filled: Boolean(glandsObj.A?.name || glandsObj.A?.hormone || glandsObj.A?.disease), assignee: glandsObj.A?.assignee },
+    { label: "任務一-腺體B", filled: Boolean(glandsObj.B?.name || glandsObj.B?.hormone || glandsObj.B?.disease), assignee: glandsObj.B?.assignee },
+    { label: "任務一-腺體C", filled: Boolean(glandsObj.C?.name || glandsObj.C?.hormone || glandsObj.C?.disease), assignee: glandsObj.C?.assignee },
+    { label: "任務一-腺體D", filled: Boolean(glandsObj.D?.name || glandsObj.D?.hormone || glandsObj.D?.disease), assignee: glandsObj.D?.assignee },
+    { label: "任務一-腺體E", filled: Boolean(glandsObj.E?.name || glandsObj.E?.hormone || glandsObj.E?.disease), assignee: glandsObj.E?.assignee },
+    { label: "任務一-腺體F", filled: Boolean(glandsObj.F?.name || glandsObj.F?.hormone || glandsObj.F?.disease), assignee: glandsObj.F?.assignee },
+    { label: "任務二-酵素vs激素表", filled: enzFilled > 0, assignee: enzObj.assignee },
+    { label: "任務二-內分泌vs神經表", filled: cmpFilled > 0, assignee: cmpObj.assignee },
+    { label: "任務三-M1侏儒症", filled: Boolean(moviesObj.m1_disease || moviesObj.m1_cause || moviesObj.m1_reason), assignee: moviesObj.m1_assignee },
+    { label: "任務三-M2甲狀腺", filled: Boolean((moviesObj.m2_symptoms || []).length || moviesObj.m2_diff), assignee: moviesObj.m2_assignee },
+    { label: "任務三-M3副甲狀腺", filled: Boolean(moviesObj.m3_symptom || moviesObj.m3_calcium_reason), assignee: moviesObj.m3_assignee },
+    { label: "任務三-M4腎上腺", filled: Boolean(moviesObj.m4_hormone || moviesObj.m4_location || (moviesObj.m4_responses || []).length), assignee: moviesObj.m4_assignee },
+    { label: "任務三-M5糖尿病", filled: Boolean(moviesObj.m5_disease || moviesObj.m5_reason), assignee: moviesObj.m5_assignee },
+    { label: "任務三-M6胰島素", filled: Boolean(moviesObj.m6_reason_select || moviesObj.m6_drug), assignee: moviesObj.m6_assignee }
+  ];
+  const anyFilledCount = localTaskChecks.filter(t => t.filled).length + (groupEmpathy ? 1 : 0);
+  if (anyFilledCount === 0) {
+    alert("⚠️ 本台平板尚未填寫任何小組任務，請先完成至少一項再送出喔！");
+    return;
+  }
+  const filledNoAssignee = localTaskChecks.filter(t => t.filled && !members.includes(t.assignee)).map(t => t.label);
+  if (filledNoAssignee.length > 0) {
+    alert(`⚠️ 本台已作答的以下任務尚未選擇「認領組員座號」：\n\n• ${filledNoAssignee.join("\n• ")}\n\n請先選好認領組員，系統才能合併計算各組員分工喔！`);
+    return;
+  }
+
   groupDetailObj.complete = missingTasks42.length === 0 && missingMembers.length === 0;
   groupDetailObj.missingTasks = missingTasks42;
   groupDetailObj.unclaimedMembers = missingMembers;
@@ -1358,7 +1371,7 @@ function openGroupIdentityConfirmModal42(cls, groupNum, members, missingTasks, u
       <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:10px; color:#92400e;">
         ${unclaimedList.length ? `<div style="font-weight:800; margin-bottom:4px; color:#b45309;">👤 尚未認領題目的組員：${unclaimedList.join("、")} 號</div>` : ""}
         ${missingList.length ? `<div style="font-weight:800; margin-bottom:4px;">⚠️ 目前尚有以下 ${missingList.length} 個部分未完成：</div><div>• ${missingList.join("<br>• ")}</div>` : ""}
-        <div style="margin-top:6px; font-size:0.8rem; color:#78350f;">👉 若要補齊可按左邊「回去補題」；若要先把目前作答與分數送給老師，直接按右邊「確認是這組，正式送出」！</div>
+        <div style="margin-top:6px; font-size:0.8rem; color:#78350f;">💡 支援多台平板分著寫再合併！若缺漏的題目是由同組其他平板負責填寫，可直接按右邊確認送出，系統會自動合併全組答案並重算總分！</div>
       </div>
     `;
   }
@@ -1584,6 +1597,19 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
       isHandled = true;
       const line = document.getElementById("gasReceiptLine");
 
+      // 🔄 同組多平板寫到同一題且內容不同 → 衝突確認是否更新該題
+      if (data && data.status === "conflict") {
+        const okOverwrite = confirm("本組在雲端已提交【" + (data.tasks || []).join("、") + "】。\n\n確定要用本台平板的內容更新這些任務嗎？（其他題目會完整保留不會被蓋掉）");
+        if (!okOverwrite) {
+          scoreStatus.textContent = "已取消更新，這次答案仍留在本機暫存。";
+          if (line) line.innerHTML = `<div style="padding:8px 10px; background:#fef3c7; border-radius:8px; color:#92400e; font-weight:700;">已取消覆蓋雲端既有任務，其他內容不受影響。</div>`;
+          return;
+        }
+        payload.confirmedRevision = data.revision;
+        sendToGAS(payload, score, stepResults, groupCheck);
+        return;
+      }
+
       // 🚫 組別衝突或組員已在其他組別（未覆蓋、未計入）
       if (data && (data.status === "member_in_other_group" || data.status === "warning")) {
         scoreVal.textContent = "⚠️";
@@ -1607,19 +1633,45 @@ function sendToGAS(payload, score, stepResults, groupCheck) {
         return;
       }
 
-      // 紀錄本機送出快照（保留首交鎖定分數）
-      const lockedFirst = (data && typeof data.firstScore === "number") ? data.firstScore : score;
+      // 紀錄本機送出快照（保留首交鎖定分數或全組合併總分）
+      const finalScoreShown = (data && typeof data.recordedScore === "number") ? data.recordedScore : score;
+      const lockedFirst = (data && typeof data.firstScore === "number") ? data.firstScore : finalScoreShown;
       try {
         const key = payload.mode === "individual" ? STORAGE_KEY_SUBMIT_INDIV : STORAGE_KEY_SUBMIT_GROUP;
         localStorage.setItem(key, JSON.stringify({
           timestamp: payload.timestamp,
-          score: score,
+          score: finalScoreShown,
           firstScore: lockedFirst,
           submitCount: (data && data.submitCount) || 1,
           target: `${payload.class}班 ${payload.seatOrGroup}`
         }));
         if (payload.mode === "individual") updateReadyToSubmitBanner(false);
       } catch (e) {}
+
+      if (payload.mode === "group") {
+        scoreVal.textContent = finalScoreShown;
+        checkCloudGroupRosterAndWarn(true);
+        if (data && data.complete) {
+          scoreStatus.textContent = `🎉 全組 15 項任務已合併全齊！目前得分 ${finalScoreShown} 分`;
+          if (line) {
+            line.innerHTML = `<div style="padding:10px 12px; background:#ecfdf5; border:1.5px solid #86efac; border-radius:8px; color:#065f46; font-weight:700; line-height:1.55;">✅ 本組已全員認領並完成全部 15 項任務！${Array.isArray(data.breakdown) && data.breakdown.length ? '<br>' + data.breakdown.join('、') : ''}</div>`;
+          }
+        } else {
+          const mTasks = Array.isArray(data && data.missingTasks) ? data.missingTasks : [];
+          const mUnclaimed = Array.isArray(data && data.unclaimedMembers) ? data.unclaimedMembers : [];
+          scoreStatus.textContent = `✅ 已自動合併全組答案（目前實得 ${finalScoreShown} 分），尚有缺漏待補齊`;
+          if (line) {
+            line.innerHTML = `
+              <div style="padding:10px 12px; background:#fffbeb; border:1.5px solid #f59e0b; border-radius:8px; color:#92400e; font-weight:700; line-height:1.6;">
+                ${mUnclaimed.length ? `• <strong>全組尚未認領任何題目的組員：</strong>${mUnclaimed.join("、")} 號<br>` : ""}
+                ${mTasks.length ? `• <strong>全組目前尚缺（共 ${mTasks.length} 項）：</strong>${mTasks.join("、")}<br>` : ""}
+                💡 同組他台平板補完後直接按送出即可自動合併更新分數！
+              </div>
+            `;
+          }
+        }
+        return;
+      }
 
       if (data && data.isRevision) {
         scoreStatus.textContent = `📝 訂正已登錄！（首次成績鎖定 ${data.firstScore} 分）`;

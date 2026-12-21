@@ -385,6 +385,12 @@ function doPost(e) {
       if (data.mode === "group" && !data.action) return submitNervousGroup(ss, data);
     }
 
+    if (sheetId === "4-2" && data.mode === "group" && !data.action) {
+      groupLock = LockService.getScriptLock();
+      groupLock.waitLock(15000);
+      return submitEndocrineGroup(ss, data);
+    }
+
     // 模式 A-0：教師儀表板切換「🔓 開放作答 / 🔒 下課暫停收卷」開關
     if (data.action === "setClassLock") {
       var lockClass = String(data.studentClass || "").trim();
@@ -1509,6 +1515,279 @@ function getEndocrineGroupMissingInfo(detail, members) {
     missingTasks: missingTasks,
     unclaimedMembers: unclaimedMembers
   };
+}
+
+function endocrineGroupTasks(detail) {
+  const d = detail || {};
+  const tasks = {};
+  function add(id, source, fields, assignee) {
+    const src = source || {};
+    const answers = {};
+    fields.forEach(field => {
+      const value = src[field];
+      if (typeof value === "string" && value.trim()) answers[field] = value.trim();
+      else if (Array.isArray(value) && value.length && value.every(item => typeof item === "string")) {
+        answers[field] = Array.from(new Set(value)).sort();
+      }
+    });
+    if (!Object.keys(answers).length) return;
+    const seat = nervousSeat(assignee);
+    tasks[id] = { answers, seat, complete: Object.keys(answers).length === fields.length };
+  }
+
+  ["A", "B", "C", "D", "E", "F"].forEach(g => {
+    const item = (d.glands || {})[g] || {};
+    add("腺體" + g, item, ["name", "hormone", "disease"], item.assignee);
+  });
+  const enz = d.compareEnzyme || {};
+  add("酵素vs激素表", enz, ["same", "enz_duct", "hor_duct", "enz_transport", "hor_transport", "enz_func", "hor_func"], enz.assignee);
+  const cmp = d.compareNervous || d.compare || {};
+  add("內分泌vs神經表", cmp, ["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"], cmp.assignee);
+
+  const mv = d.movies || {};
+  add("M1侏儒症", mv, ["m1_disease", "m1_cause", "m1_reason"], mv.m1_assignee);
+  add("M2甲狀腺", mv, ["m2_symptoms", "m2_diff"], mv.m2_assignee);
+  add("M3副甲狀腺", mv, ["m3_symptom", "m3_calcium_reason"], mv.m3_assignee);
+  add("M4腎上腺", mv, ["m4_hormone", "m4_location", "m4_responses"], mv.m4_assignee);
+  add("M5糖尿病", mv, ["m5_disease", "m5_reason"], mv.m5_assignee);
+  add("M6胰島素", mv, ["m6_reason_select", "m6_drug"], mv.m6_assignee);
+  const essaySrc = { group_empathy_essay: mv.group_empathy_essay || d.group_empathy_essay || "" };
+  add("M7小組宣言", essaySrc, ["group_empathy_essay"], "");
+  return tasks;
+}
+
+function scoreEndocrineGroup(detail) {
+  const d = detail || {};
+  const g = d.glands || {};
+  const enz = d.compareEnzyme || {};
+  const cmp = d.compareNervous || d.compare || {};
+  const mv = d.movies || {};
+  let score = 0;
+  const breakdownList = [];
+
+  // 【任務一：腺體座標地圖 (共 30 分，6 題各 5 分)】
+  if (g.A && g.A.name === "腦垂腺" && g.A.hormone === "生長激素") { score += 5; breakdownList.push("腺體A腦垂腺正確 (+5)"); }
+  if (g.B && g.B.name === "甲狀腺" && g.B.hormone === "甲狀腺素") { score += 5; breakdownList.push("腺體B甲狀腺正確 (+5)"); }
+  if (g.C && g.C.name === "副甲狀腺" && g.C.hormone === "副甲狀腺素") { score += 5; breakdownList.push("腺體C副甲狀腺正確 (+5)"); }
+  if (g.D && g.D.name === "腎上腺" && g.D.hormone === "腎上腺素") { score += 5; breakdownList.push("腺體D腎上腺正確 (+5)"); }
+  if (g.E && g.E.name === "胰島" && g.E.hormone === "胰島素與升糖素") { score += 5; breakdownList.push("腺體E胰島正確 (+5)"); }
+  if (g.F && g.F.name === "性腺" && g.F.hormone === "雄性/雌性激素") { score += 5; breakdownList.push("腺體F性腺正確 (+5)"); }
+
+  // 【任務二：雙重生理機制比較模型 (共 30 分)】
+  let enzScore = 0;
+  if (enz.same === "生物體製造") enzScore += 3;
+  if (enz.enz_duct === "有導管" && enz.hor_duct === "無導管") enzScore += 4;
+  if (enz.enz_transport === "導管排至體腔或體外" && enz.hor_transport === "血液循環") enzScore += 4;
+  if (enz.enz_func === "生物催化劑" && enz.hor_func === "化學調節") enzScore += 4;
+  if (enzScore > 0) { score += enzScore; breakdownList.push("任務二酵素激素比較 (+" + enzScore + ")"); }
+
+  let cmpScore = 0;
+  if (cmp.trans_endo === "血液" && cmp.trans_nerv === "神經元") cmpScore += 4;
+  if (cmp.speed_endo === "較慢" && cmp.speed_nerv === "迅速") cmpScore += 4;
+  if (cmp.scope_endo === "廣泛" && cmp.scope_nerv === "局部") cmpScore += 4;
+  if (cmp.time_endo === "持久" && cmp.time_nerv === "短暫") cmpScore += 3;
+  if (cmpScore > 0) { score += cmpScore; breakdownList.push("任務二神經內分泌比較 (+" + cmpScore + ")"); }
+
+  // 【任務三：電影深度實測與社會同理素養 (共 40 分)】
+  if (mv.m1_disease === "侏儒症" && mv.m1_cause === "腦垂腺生長激素不足") { score += 5; breakdownList.push("M1侏儒症辨析正確 (+5)"); }
+  const m1Reason = String(mv.m1_reason || "").trim();
+  if (m1Reason.includes("智力") || m1Reason.includes("心智") || m1Reason.includes("腦") || m1Reason.includes("聰明") || m1Reason.includes("正常")) {
+    score += 3; breakdownList.push("M1侏儒呆小依據精準 (+3)");
+  }
+
+  const m2Syms = Array.isArray(mv.m2_symptoms) ? mv.m2_symptoms : [];
+  const hasM2Traps = m2Syms.some(s => ["眼球凸出吃不胖", "血鈣過低抽搐"].includes(s));
+  let m2Score = 0;
+  if (m2Syms.includes("嗜睡疲倦") && m2Syms.includes("體重難下降") && !hasM2Traps) m2Score += 3;
+  if (mv.m2_diff === "亢進消瘦低下肥胖") m2Score += 2;
+  if (m2Score > 0) { score += m2Score; breakdownList.push("M2甲狀腺辨析 (+" + m2Score + ")"); }
+
+  let m3Score = 0;
+  if (mv.m3_symptom === "血鈣過低抽搐痙攣") m3Score += 2;
+  const m3Reason = String(mv.m3_calcium_reason || "").trim();
+  if (m3Reason.includes("鈣") || m3Reason.includes("抽搐") || m3Reason.includes("平衡") || m3Reason.includes("副甲狀腺") || m3Reason.includes("補充")) m3Score += 3;
+  if (m3Score > 0) { score += m3Score; breakdownList.push("M3副甲狀腺血鈣 (+" + m3Score + ")"); }
+
+  let m4Score = 0;
+  if (mv.m4_hormone === "腎上腺素" && mv.m4_location === "腎臟上方") m4Score += 3;
+  const m4Resps = Array.isArray(mv.m4_responses) ? mv.m4_responses : [];
+  if (m4Resps.includes("心搏加快呼吸急促") && m4Resps.includes("腸胃蠕動減慢") && !m4Resps.includes("胃液大量分泌幫助消化")) m4Score += 2;
+  if (m4Score > 0) { score += m4Score; breakdownList.push("M4腎上腺緊急反應 (+" + m4Score + ")"); }
+
+  let m5Score = 0;
+  if (mv.m5_disease === "糖尿病") m5Score += 2;
+  const m5Reason = String(mv.m5_reason || "").trim();
+  if (m5Reason.includes("感覺") || m5Reason.includes("麻") || m5Reason.includes("燙") || m5Reason.includes("知覺") || m5Reason.includes("循環") || m5Reason.includes("神經")) m5Score += 3;
+  if (m5Score > 0) { score += m5Score; breakdownList.push("M5糖尿病末梢病變 (+" + m5Score + ")"); }
+
+  if (mv.m6_reason_select === "第一型糖尿病需補充胰島素" && mv.m6_drug === "胰島素") { score += 4; breakdownList.push("M6胰島素治療正確 (+4)"); }
+
+  const groupEmpathy = String(mv.group_empathy_essay || d.group_empathy_essay || "").trim();
+  const empathyWords = ["陪伴", "尊重", "包容", "勇敢", "支持", "幫助", "同理", "不要嘲笑", "不排斥", "愛心", "關懷"];
+  if (groupEmpathy.length >= 20 && empathyWords.some(w => groupEmpathy.includes(w))) {
+    score += 8; breakdownList.push("M7小組情意素養宣言深刻真誠 (+8)");
+  } else if (groupEmpathy.length >= 8) {
+    score += 5; breakdownList.push("M7情意素養基本填寫 (+5)");
+  }
+
+  return { score: Math.min(100, score), breakdown: breakdownList };
+}
+
+function submitEndocrineGroup(ss, data) {
+  const cls = String(data.studentClass || data.class || "").trim();
+  const group = String(data.seatOrGroup || data.studentSeat || data.studentGroup || "").replace(/^0+/, "").trim();
+  const members = nervousMembers(data.nameOrMembers || data.groupMembers || data.studentName || "");
+
+  if (isClassSubmissionLocked("4-2", cls)) {
+    return nervousResult({
+      status: "locked",
+      message: "🔒 目前老師已暫停【" + cls + " 班】收卷（防下課偷抄鎖定中），請待上課老師開放後再送出！"
+    });
+  }
+  if (!isValidNervousClass(cls) || !/^[1-8]$/.test(group) || members.length < 3 || members.length > 6) {
+    return nervousResult({ status: "warning", message: "請確認班級、組別（1～8 組）與出席組員座號（3～6 人）。" });
+  }
+
+  const incoming = endocrineGroupTasks(nervousDetail(data.detailData));
+  const taskIds = Object.keys(incoming);
+  if (!taskIds.length) {
+    return nervousResult({ status: "warning", message: "請先填寫至少一項小組任務，再按下送出喔！" });
+  }
+  const missingClaimTasks = taskIds.filter(id => id !== "M7小組宣言" && !members.includes(incoming[id].seat));
+  if (missingClaimTasks.length > 0) {
+    return nervousResult({
+      status: "warning",
+      message: "請先為本台已作答的以下任務選好「認領組員座號」：\n• " + missingClaimTasks.join("\n• ")
+    });
+  }
+
+  const sheetName = "單元4-2作答紀錄";
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
+    formatBioSheet(sheet);
+  }
+  const rows = nervousRows(sheet);
+  const groupPadded = String(group).padStart(2, "0");
+
+  // 🛡️ 跨組重複組員阻擋
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (String(r[1] || "").trim() !== cls || String(r[4] || "").trim() !== "group") continue;
+    const rGrp = String(parseInt(String(r[2] || "").replace(/^'/, ""), 10) || "").trim();
+    if (rGrp && rGrp !== group) {
+      const rMems = nervousMembers(r[3] || "");
+      const overlap = members.filter(m => rMems.includes(m));
+      if (overlap.length > 0) {
+        return nervousResult({
+          status: "member_in_other_group",
+          existingGroup: rGrp,
+          existingMembers: rMems,
+          overlapSeats: overlap,
+          message: "⚠️ 系統偵測到座號【" + overlap.join("、") + " 號】目前已經登記在【" + cls + " 班 第 " + rGrp + " 組】（組員：" + rMems.join("、") + "）！\n\n• 如果您們本來就是第 " + rGrp + " 組，請切回「第 " + rGrp + " 組」再送出；\n• 如果剛才不小心選錯成第 " + rGrp + " 組，請通知老師從儀表板點開第 " + rGrp + " 組一鍵搬移或刪除！"
+        });
+      }
+    }
+  }
+
+  const index = rows.findIndex(r => String(r[1] || "").trim() === cls && String(r[4] || "").trim() === "group" && nervousSeat(r[2]) === groupPadded);
+  const oldRow = index >= 0 ? rows[index] : null;
+  const existingMems = oldRow ? nervousMembers(oldRow[3] || "") : [];
+  if (oldRow && existingMems.length > 0 && JSON.stringify(existingMems) !== JSON.stringify(members)) {
+    return nervousResult({
+      status: "warning",
+      message: "🚫 " + cls + " 班 第 " + group + " 組目前已由【" + existingMems.join("、") + " 號】登記！\n請核對是否選錯組別；若是別組誤選您們的組號，請通知老師從儀表板點開第 " + group + " 組一鍵搬移或刪除即可釋放名額！"
+    });
+  }
+
+  const previous = nervousDetail(oldRow && oldRow[7]);
+  const existing = endocrineGroupTasks(previous);
+
+  // 同題不同值衝突確認
+  const conflicts = taskIds.filter(id => {
+    if (!existing[id]) return false;
+    const prior = existing[id];
+    const next = incoming[id];
+    return Object.keys(next.answers).some(field => field in prior.answers &&
+      JSON.stringify(prior.answers[field]) !== JSON.stringify(next.answers[field])) ||
+      Boolean(prior.seat && next.seat && prior.seat !== next.seat);
+  });
+  const revision = oldRow ? Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256, JSON.stringify(oldRow)
+  )) : "";
+  if (conflicts.length && data.confirmedRevision !== revision) {
+    return nervousResult({ status: "conflict", tasks: conflicts, revision });
+  }
+
+  // 🧩 逐題合併 15 項任務（保留他台已交任務＋合併本台新填欄位）
+  const mergedDetail = {
+    class: cls, groupNum: group, groupSize: String(members.length), members,
+    glands: {}, compareEnzyme: {}, compareNervous: {}, movies: {}
+  };
+  const mAssigneeMap = {
+    "M1侏儒症": "m1_assignee", "M2甲狀腺": "m2_assignee", "M3副甲狀腺": "m3_assignee",
+    "M4腎上腺": "m4_assignee", "M5糖尿病": "m5_assignee", "M6胰島素": "m6_assignee"
+  };
+
+  Array.from(new Set(Object.keys(existing).concat(taskIds))).forEach(id => {
+    const prevT = existing[id] || { answers: {}, seat: "" };
+    const nextT = incoming[id] || { answers: {}, seat: "" };
+    const answers = Object.assign({}, prevT.answers, nextT.answers);
+    const seat = nextT.seat || prevT.seat || "";
+    if (/^腺體[A-F]$/.test(id)) {
+      const gKey = id.replace("腺體", "");
+      mergedDetail.glands[gKey] = Object.assign({ assignee: seat }, answers);
+    } else if (id === "酵素vs激素表") {
+      mergedDetail.compareEnzyme = Object.assign({ assignee: seat }, answers);
+    } else if (id === "內分泌vs神經表") {
+      mergedDetail.compareNervous = Object.assign({ assignee: seat }, answers);
+    } else if (mAssigneeMap[id]) {
+      Object.assign(mergedDetail.movies, answers);
+      mergedDetail.movies[mAssigneeMap[id]] = seat;
+    } else if (id === "M7小組宣言") {
+      Object.assign(mergedDetail.movies, answers);
+    }
+  });
+
+  const missingInfo = getEndocrineGroupMissingInfo(mergedDetail, members);
+  mergedDetail.complete = missingInfo.complete;
+  mergedDetail.missingTasks = missingInfo.missingTasks;
+  mergedDetail.unclaimedMembers = missingInfo.unclaimedMembers;
+
+  const result = scoreEndocrineGroup(mergedDetail);
+  const missingSummaryNote = missingInfo.complete ? "" : (
+    "【尚未全齊" +
+    (missingInfo.missingTasks.length ? "｜缺：" + missingInfo.missingTasks.join("、") : "") +
+    (missingInfo.unclaimedMembers.length ? "｜未認領組員：" + missingInfo.unclaimedMembers.join(",") : "") +
+    "】 "
+  );
+  const nowTs = data.timestamp || new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
+  const values = [nowTs, cls, "'" + groupPadded, members.join("、"), "group",
+    result.score, missingSummaryNote + result.breakdown.join("； "), JSON.stringify(mergedDetail)];
+
+  if (oldRow) sheet.getRange(index + 2, 1, 1, 8).setValues([values]);
+  else sheet.appendRow(values);
+
+  if (sheet.getLastRow() > 2) {
+    try {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).sort([
+        { column: 2, ascending: true }, { column: 3, ascending: true }
+      ]);
+    } catch (e) {}
+  }
+
+  return nervousResult({
+    status: "success",
+    complete: missingInfo.complete,
+    recordedScore: result.score,
+    missingTasks: missingInfo.missingTasks,
+    unclaimedMembers: missingInfo.unclaimedMembers,
+    breakdown: result.breakdown,
+    message: missingInfo.complete
+      ? ("🎉 全組 15 項任務已合併全齊！目前得分 " + result.score + " 分")
+      : ("✅ 已自動合併全組答案（目前實得 " + result.score + " 分），尚有缺漏待他台或本台補齊")
+  });
 }
 
 function getNervousGroupMissingInfo(mergedDetail, members) {
