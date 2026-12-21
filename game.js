@@ -2109,16 +2109,23 @@ async function saveCloudDraft(isSilent) {
         }
       }
       if (data && typeof data.progressCount === "number") finalProg = data.progressCount;
+      const syncedScore = (data && typeof data.previewScore === "number") ? data.previewScore : score;
       const t = new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       if (statusEl) {
-        statusEl.textContent = mergedBack
-          ? `☁️ 已合併保留先前關卡（完成 ${finalProg}/7 關 · ${t}）`
-          : `☁️ 已雲端備份（完成 ${finalProg}/7 關 · ${t}）`;
+        if (finalProg < 7) {
+          statusEl.textContent = `☁️ 階段已暫存（完成 ${finalProg}/7 關｜目前階段得分 ${syncedScore} 分 · 待下節補寫剩餘 ${7 - finalProg} 關後將自動合併加總計算最終總分 · ${t}）`;
+        } else {
+          statusEl.textContent = `☁️ 已雲端備份（完成 7/7 關｜預估 ${syncedScore} 分 · 請點「正式交卷」入帳 · ${t}）`;
+        }
       }
       if (mergedBack) {
-        showToast(`☁️ 已自動合併您先前寫過的關卡，前面的答案都保留囉！（${finalProg}/7 關）`);
+        showToast(`☁️ 已自動合併前面答案！（目前 ${finalProg}/7 關 · 階段得分 ${syncedScore} 分）`);
       } else if (!isSilent) {
-        showToast(`☁️ 進度已安全存到雲端（完成 ${finalProg}/7 關），下節課換平板也能載入！`);
+        if (finalProg < 7) {
+          alert(`☁️ 第一部分階段進度已安全存到雲端！\n\n• 已完成關數：${finalProg} / 7 關\n• 目前階段得分：${syncedScore} 分（僅含目前已填寫部分）\n\n✅ 下節課只要補寫剩餘 ${7 - finalProg} 關並按下「正式交卷」，先前寫過的答案不會消失，系統會自動合併兩部分加總計算最終總分！`);
+        } else {
+          showToast(`☁️ 全部 7 關已存到雲端（預估 ${syncedScore} 分），請按「正式交卷」入帳！`);
+        }
       }
     }
   } catch (err) {

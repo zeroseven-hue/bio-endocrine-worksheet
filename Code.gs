@@ -543,6 +543,10 @@ function doPost(e) {
         safeAppendRow(draftSheet, draftRowValues);
       }
 
+      var totalStepsMsg = sheetId === "4-1" ? 5 : 7;
+      var stageMsg = finalProgress < totalStepsMsg
+        ? ("☁️ 階段進度已暫存（完成 " + finalProgress + "/" + totalStepsMsg + " 關｜目前階段得分 " + finalScore + " 分）。下節課只要補寫剩餘 " + (totalStepsMsg - finalProgress) + " 關，先前答案不會消失，最後會自動合併加總計算最終總分！")
+        : ("☁️ 全部 " + totalStepsMsg + " 關皆已暫存（目前預估 " + finalScore + " 分），請記得按下「正式交卷」入帳喔！");
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
         merged: existingDraftRow > 0,
@@ -551,8 +555,8 @@ function doPost(e) {
         previewScore: finalScore,
         draftData: mergedObj,
         message: preservedCount > 0
-          ? ("☁️ 已自動合併保留您先前填寫的 " + preservedCount + " 個欄位（目前完成 " + finalProgress + " 關），前面的作答不會消失！")
-          : ("☁️ 進度已安全暫存至雲端（已完成 " + finalProgress + " 關），下節課換平板輸入姓名即可無縫續寫！")
+          ? ("☁️ 已自動合併保留您先前填寫的 " + preservedCount + " 個欄位！" + stageMsg)
+          : stageMsg
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -1259,8 +1263,17 @@ function doPost(e) {
         var nextCount = (prevMeta && prevMeta.submitCount ? prevMeta.submitCount : 1) + 1;
         prevHistory.push({ attempt: nextCount, score: incomingScore, time: nowTs });
 
-        finalStoredScore = lockedFirstScore; // 試算表 F 欄永遠鎖定首次正式分數！
+        finalStoredScore = lockedFirstScore; // 試算表 F 欄預設鎖定首次正式分數
         finalBreakdown = "【首交鎖定 " + lockedFirstScore + "分｜訂正後 " + incomingScore + "分｜第" + nextCount + "次】 " + baseBreakdown;
+        if (sheetId === "4-2") {
+          var histMax42 = prevHistory.reduce(function(mx, h) {
+            var hs = Number(h && h.score);
+            return Number.isFinite(hs) && hs > mx ? hs : mx;
+          }, 0);
+          var highestScore42 = Math.max(prevScoreVal, lockedFirstScore, incomingScore, histMax42);
+          finalStoredScore = highestScore42;
+          finalBreakdown = "【採計最高 " + highestScore42 + "分｜首交 " + lockedFirstScore + "分｜本次 " + incomingScore + "分｜第" + nextCount + "次】 " + baseBreakdown;
+        }
         ansObj._meta = {
           firstScore: lockedFirstScore,
           firstTimestamp: lockedFirstTime,
@@ -2826,7 +2839,13 @@ function endocrineIndividualAnswers(detail) {
   detail = (detail && typeof detail === "object") ? detail : {};
   var lines = [];
   if (detail._meta && detail._meta.submitCount > 1) {
-    lines.push("【雙軌紀錄】首交 " + detail._meta.firstScore + " 分｜訂正後 " + detail._meta.latestScore + " 分（共 " + detail._meta.submitCount + " 次）");
+    var m = detail._meta;
+    var histMax = Array.isArray(m.history) ? m.history.reduce(function(mx, h) {
+      var hs = Number(h && h.score);
+      return Number.isFinite(hs) && hs > mx ? hs : mx;
+    }, 0) : 0;
+    var bestSc = Math.max(Number(m.firstScore || 0), Number(m.latestScore || 0), histMax);
+    lines.push("【歷程紀錄】最高採計 " + bestSc + " 分（首交 " + m.firstScore + " 分｜最新 " + m.latestScore + " 分｜共 " + m.submitCount + " 次）");
   }
   var labels = {
     q1_height: "影片1・巨人身高", q1_hormone: "影片1・激素", q1_gland: "影片1・腺體",
@@ -2938,14 +2957,30 @@ function updateEndocrineSummary(ss) {
       if (!seat || !name) return;
       var entryI = seatEntry(cls, seat);
       entryI.submittedAt = Math.max(entryI.submittedAt, tsMs);
+      // 🏆 4-2 採計最高分：取 F 欄、firstScore、latestScore、history[] 全部最高值
+      var bestScore = savedScore;
+      var meta42 = detail && detail._meta;
+      if (meta42 && typeof meta42 === "object") {
+        var scoreCands = [];
+        if (savedScore != null) scoreCands.push(savedScore);
+        if (Number.isFinite(Number(meta42.firstScore))) scoreCands.push(Number(meta42.firstScore));
+        if (Number.isFinite(Number(meta42.latestScore))) scoreCands.push(Number(meta42.latestScore));
+        if (Array.isArray(meta42.history)) {
+          meta42.history.forEach(function(h) {
+            var hs = Number(h && h.score);
+            if (Number.isFinite(hs)) scoreCands.push(hs);
+          });
+        }
+        if (scoreCands.length > 0) bestScore = Math.max.apply(null, scoreCands);
+      }
       var previous = entryI.names.get(name);
-      if (!previous || tsMs >= previous.tsMs || previous.score == null) {
-        entryI.names.set(name, { score: savedScore, detail: detail, tsMs: tsMs });
+      if (!previous || previous.score == null || (bestScore != null && bestScore > previous.score) || (bestScore === previous.score && tsMs >= previous.tsMs)) {
+        entryI.names.set(name, { score: bestScore, detail: detail, tsMs: tsMs });
       }
     }
   });
 
-  var header = ["最近留存繳交時間","班級","座號","姓名","採計平均","個人成績","小組成績","組別","狀態","個人作答紀錄","本人負責的小組作答"];
+  var header = ["最近留存繳交時間","班級","座號","姓名","採計平均","個人最高分","小組成績","組別","狀態","個人作答紀錄","本人負責的小組作答"];
   var rows = Array.from(seats.values()).sort(function(a, b) {
     return a.cls.localeCompare(b.cls) || a.seat.localeCompare(b.seat);
   }).map(function(entry) {
