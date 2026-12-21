@@ -828,8 +828,8 @@ function loadSavedData() {
         });
       }
 
-      if (gData.compare) {
-        const c = gData.compare;
+      const c = gData.compareNervous || gData.compare;
+      if (c) {
         if (c.assignee && document.getElementById("assigneeCompare")) document.getElementById("assigneeCompare").value = c.assignee;
         if (c.trans_endo && document.getElementById("comp_trans_endo")) document.getElementById("comp_trans_endo").value = c.trans_endo;
         if (c.trans_nerv && document.getElementById("comp_trans_nerv")) document.getElementById("comp_trans_nerv").value = c.trans_nerv;
@@ -1253,7 +1253,7 @@ function handleSubmitGroup() {
   score = Math.min(100, score);
 
   // 🔍 檢查 4-2 小組 15 項任務缺漏清單（供送出前提醒與送出後畫面顯示）
-  saveGroupDraft();
+  saveCurrentData();
   const groupDetailObj = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP) || "{}");
   const missingTasks42 = [];
   const glandsObj = groupDetailObj.glands || {};
@@ -1272,7 +1272,7 @@ function handleSubmitGroup() {
   else if (enzFilled < enzFields.length) missingTasks42.push("任務二-酵素vs激素表(有漏格)");
   else if (!String(enzObj.assignee || "").trim()) missingTasks42.push("任務二-酵素vs激素表(未選認領組員)");
 
-  const cmpObj = groupDetailObj.compare || {};
+  const cmpObj = groupDetailObj.compareNervous || groupDetailObj.compare || {};
   const cmpFields = ["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"];
   const cmpFilled = cmpFields.filter(f => String(cmpObj[f] || "").trim() !== "").length;
   if (cmpFilled === 0) missingTasks42.push("任務二-內分泌vs神經表(未填)");

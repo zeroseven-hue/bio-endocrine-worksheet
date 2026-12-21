@@ -1471,7 +1471,7 @@ function getEndocrineGroupMissingInfo(detail, members) {
   else if (enzFilled < enzFields.length) missingTasks.push("任務二-酵素vs激素表(有漏格)");
   else if (!enzSeat) missingTasks.push("任務二-酵素vs激素表(未選認領組員)");
 
-  const cmp = d.compare || {};
+  const cmp = d.compareNervous || d.compare || {};
   const cmpFields = ["trans_endo", "trans_nerv", "speed_endo", "speed_nerv", "scope_endo", "scope_nerv", "time_endo", "time_nerv"];
   const cmpFilled = cmpFields.filter(f => String(cmp[f] || "").trim() !== "").length;
   const cmpSeat = trackAssignee(cmp.assignee);
