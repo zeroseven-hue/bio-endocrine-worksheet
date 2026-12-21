@@ -190,17 +190,33 @@ function syncAssigneeDropdowns() {
 
   assigneeSelects.forEach(sel => {
     const curVal = sel.value;
-    sel.innerHTML = '<option value="" disabled selected>請認領</option>';
-
-    members.forEach(m => {
-      const opt = document.createElement("option");
-      opt.value = m;
-      opt.textContent = `${m} 認領`; // 無「號同學」字樣
-      sel.appendChild(opt);
-    });
-
-    if (members.includes(curVal)) {
-      sel.value = curVal;
+    if (members.length === 0) {
+      sel.innerHTML = '<option value="" disabled selected>⚠️ 請先於上方選好組員</option>';
+    } else {
+      sel.innerHTML = '<option value="" disabled selected>請認領</option>';
+      members.forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = `${m} 認領`; // 無「號同學」字樣
+        sel.appendChild(opt);
+      });
+      if (members.includes(curVal)) {
+        sel.value = curVal;
+      }
+    }
+    if (!sel.dataset.assigneeHintBound) {
+      sel.dataset.assigneeHintBound = "1";
+      sel.addEventListener("mousedown", () => {
+        if (getSelectedGroupMembers().length === 0) {
+          showToast("⚠️ 請先在最上方「組員座號設定」選好組員座號，這裡才會出現可選名單！");
+          const box = document.getElementById("groupMembersContainer");
+          if (box) {
+            box.scrollIntoView({ behavior: "smooth", block: "center" });
+            box.style.outline = "3px solid #f59e0b";
+            setTimeout(() => { box.style.outline = ""; }, 2000);
+          }
+        }
+      });
     }
   });
 }
@@ -1440,8 +1456,10 @@ function applyCloudGroupToForm42(targetGroupNum, membersList) {
   const gSizeEl = document.getElementById("groupSize");
   if (gNumEl && targetGroupNum) gNumEl.value = String(targetGroupNum);
   const validCount = Math.min(6, Math.max(3, membersList.length));
-  if (gSizeEl) {
-    gSizeEl.value = String(validCount);
+  const curSelects = document.querySelectorAll(".member-seat-select");
+  if (gSizeEl) gSizeEl.value = String(validCount);
+  // 若格子數量相同，直接就地更新 .value，絕不銷毀重建下拉選單干擾學生點選
+  if (curSelects.length !== validCount) {
     renderGroupMemberSlots(validCount);
   }
   const selects = document.querySelectorAll(".member-seat-select");
@@ -1498,11 +1516,14 @@ async function checkCloudGroupRosterAndWarn(forceRefresh = false) {
   }
 
   if (selectedGroup) {
-    loadGroupCloudDraft(true);
     const existing = groups.find(g => String(g.groupNum) === String(selectedGroup));
     if (existing) {
-      const existingMems = existing.members || [];
-      if (selectedMembers.length === 0 && existingMems.length >= 3) {
+      const existingMems = Array.isArray(existing.members) ? existing.members.filter(Boolean) : [];
+      if (existingMems.length < 3) {
+        banner.classList.add("hidden");
+        return;
+      }
+      if (selectedMembers.length === 0) {
         applyCloudGroupToForm42(existing.groupNum, existingMems);
         return;
       }
@@ -1516,6 +1537,24 @@ async function checkCloudGroupRosterAndWarn(forceRefresh = false) {
           ? `✅ <strong>已同步雲端【${cls} 班 第 ${existing.groupNum} 組】</strong>（組員：${existingMems.join("、")} 號）：全部 15 項任務已全數完成（得分 ${existing.score ?? 0} 分）！`
           : `✅ <strong>已同步雲端【${cls} 班 第 ${existing.groupNum} 組】</strong>（組員：${existingMems.join("、")} 號｜已完成 ${existing.completedTasks ?? 0}/15 項）：<br>
              ${(existing.missingTasks || []).length ? `📌 <strong>目前尚缺：</strong>${existing.missingTasks.slice(0, 5).join("、")}` : ""}`;
+        return;
+      }
+      // 友善子集辨識：學生正在選同組名單選到一半（已選座號都在該組名單內），提供一鍵補齊而不是亮紅燈！
+      const isSubset = selectedMembers.every(m => existingMems.includes(m));
+      if (isSubset && selectedMembers.length < existingMems.length) {
+        banner.classList.remove("hidden");
+        banner.style.background = "#eff6ff";
+        banner.style.border = "1.5px solid #60a5fa";
+        banner.style.color = "#1e40af";
+        const memJsonSub = JSON.stringify(existingMems).replace(/"/g, "&quot;");
+        banner.innerHTML = `
+          <div style="font-weight:800;">💡 已辨識您是【${cls} 班 第 ${selectedGroup} 組】組員！可一鍵補齊全組座號：</div>
+          <div style="margin-top:6px;">
+            <button type="button" onclick="applyCloudGroupToForm42('${selectedGroup}', ${memJsonSub})" style="padding:6px 12px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-weight:800; cursor:pointer;">
+              📥 一鍵補齊全組座號（${existingMems.join("、")} 號）
+            </button>
+          </div>
+        `;
         return;
       }
       banner.classList.remove("hidden");
@@ -2367,22 +2406,68 @@ async function saveGroupCloudDraft(isSilent = false) {
   }
 }
 
+function applyGroupOnlyData42(gData) {
+  if (!gData || typeof gData !== "object") return;
+  if (gData.class) document.getElementById("groupClass").value = gData.class;
+  if (gData.groupNum) document.getElementById("groupNum").value = gData.groupNum;
+  const targetSize = parseInt(gData.groupSize || (Array.isArray(gData.members) && gData.members.length >= 3 ? gData.members.length : 4), 10);
+  const gSizeEl = document.getElementById("groupSize");
+  if (gSizeEl && targetSize >= 3 && targetSize <= 6) gSizeEl.value = String(targetSize);
+  const curSels = document.querySelectorAll(".member-seat-select");
+  if (curSels.length !== targetSize && targetSize >= 3 && targetSize <= 6) {
+    renderGroupMemberSlots(targetSize);
+  }
+  if (Array.isArray(gData.members) && gData.members.length > 0) {
+    const selects = document.querySelectorAll(".member-seat-select");
+    gData.members.forEach((m, idx) => { if (selects[idx]) selects[idx].value = m; });
+    syncAssigneeDropdowns();
+  }
+  if (gData.glands) {
+    ["A", "B", "C", "D", "E", "F"].forEach(g => {
+      const item = gData.glands[g];
+      if (!item) return;
+      if (item.assignee && document.getElementById(`assignee${g}`)) document.getElementById(`assignee${g}`).value = item.assignee;
+      if (item.name && document.getElementById(`glandName${g}`)) document.getElementById(`glandName${g}`).value = item.name;
+      if (item.hormone && document.getElementById(`hormone${g}`)) document.getElementById(`hormone${g}`).value = item.hormone;
+      if (item.disease && document.getElementById(`disease${g}`)) document.getElementById(`disease${g}`).value = item.disease;
+    });
+  }
+  const c = gData.compareNervous || gData.compare;
+  if (c) {
+    [["assignee","assigneeCompare"],["trans_endo","comp_trans_endo"],["trans_nerv","comp_trans_nerv"],["speed_endo","comp_speed_endo"],["speed_nerv","comp_speed_nerv"],["scope_endo","comp_scope_endo"],["scope_nerv","comp_scope_nerv"],["time_endo","comp_time_endo"],["time_nerv","comp_time_nerv"]].forEach(([k,id]) => {
+      if (c[k] && document.getElementById(id)) document.getElementById(id).value = c[k];
+    });
+  }
+  const ce = gData.compareEnzyme;
+  if (ce) {
+    [["assignee","assigneeEnzymeCompare"],["same","comp_enz_same"],["enz_duct","comp_enz_duct"],["hor_duct","comp_hor_duct"],["enz_transport","comp_enz_transport"],["hor_transport","comp_hor_transport"],["enz_func","comp_enz_func"],["hor_func","comp_hor_func"]].forEach(([k,id]) => {
+      if (ce[k] && document.getElementById(id)) document.getElementById(id).value = ce[k];
+    });
+  }
+  const m = gData.movies;
+  if (m) {
+    [["m1_assignee","assigneeMovie1"],["m1_disease","m1_disease"],["m1_cause","m1_cause"],["m1_reason","m1_reason"],["m2_assignee","assigneeMovie2"],["m2_diff","m2_diff"],["m3_assignee","assigneeMovie3"],["m3_symptom","m3_symptom"],["m3_calcium_reason","m3_calcium_reason"],["m4_assignee","assigneeMovie4"],["m4_hormone","m4_hormone"],["m4_location","m4_location"],["m5_assignee","assigneeMovie5"],["m5_disease","m5_disease"],["m5_reason","m5_reason"],["m6_assignee","assigneeMovie6"],["m6_reason_select","m6_reason_select"],["m6_drug","m6_drug"],["group_empathy_essay","group_empathy_essay"]].forEach(([k,id]) => {
+      if (m[k] && document.getElementById(id)) document.getElementById(id).value = m[k];
+    });
+    if (Array.isArray(m.m2_symptoms)) document.querySelectorAll('input[name="m2_sym"]').forEach(cb => { cb.checked = m.m2_symptoms.includes(cb.value); });
+    if (Array.isArray(m.m4_responses)) document.querySelectorAll('input[name="m4_resp"]').forEach(cb => { cb.checked = m.m4_responses.includes(cb.value); });
+  }
+  updateGlandNodeStatus();
+}
+
 async function loadGroupCloudDraft(isAuto = false) {
   if (currentMode !== "group" || !GAS_URL || GAS_URL === "YOUR_GAS_EXEC_URL") return;
+  if (isAuto) return; // v6.17: 停用背景自動拉回暫存覆寫本機表單，徹底防範多平板編輯時下拉選單跳掉或互相干擾
   const cls = document.getElementById("groupClass")?.value || "";
   const groupNum = document.getElementById("groupNum")?.value || "";
   const statusEl = document.getElementById("groupCloudDraftStatus");
   if (!cls || !groupNum) {
-    if (!isAuto) alert("⚠️ 請先選擇【班級與組別】！");
+    alert("⚠️ 請先選擇【班級與組別】！");
     return;
   }
-  const key = `${cls}_${groupNum}`;
-  if (isAuto && lastGroupDraftAutoLoadedKey42 === key) return;
-  if (isAuto) lastGroupDraftAutoLoadedKey42 = key;
-
   const btnLoad = document.getElementById("btnLoadGroupCloudDraft");
-  if (!isAuto && btnLoad) btnLoad.disabled = true;
-  if (!isAuto && statusEl) statusEl.textContent = "⏳ 正在讀取小組雲端暫存...";
+  if (btnLoad) btnLoad.disabled = true;
+  if (statusEl) statusEl.textContent = "⏳ 正在讀取小組雲端暫存...";
   try {
     const res = await fetch(`${GAS_URL}?action=getGroupDraft&sheetId=4-2&studentClass=${encodeURIComponent(cls)}&groupNum=${encodeURIComponent(groupNum)}`);
     const data = await res.json();
@@ -2394,19 +2479,18 @@ async function loadGroupCloudDraft(isAuto = false) {
       merged.class = cls;
       merged.groupNum = groupNum;
       localStorage.setItem(STORAGE_KEY_GROUP, JSON.stringify(merged));
-      loadSavedData();
-      updateGlandNodeStatus();
+      applyGroupOnlyData42(merged);
       const msg = `☁️ 已同步第 ${groupNum} 組雲端暫存（${data.draft.completedTasks ?? 0}/${data.draft.totalTasks ?? 15} 項 · 預估 ${data.draft.previewScore ?? 0} 分）`;
       if (statusEl) statusEl.textContent = msg;
       showToast(msg);
-    } else if (!isAuto) {
+    } else {
       const noMsg = `ℹ️ 雲端目前查無【${cls} 班 第 ${groupNum} 組】的暫存進度。`;
       if (statusEl) statusEl.textContent = noMsg;
       alert(noMsg);
     }
   } catch (err) {
-    if (!isAuto && statusEl) statusEl.textContent = "⚠️ 無法讀取小組雲端暫存，請確認網路連線";
+    if (statusEl) statusEl.textContent = "⚠️ 無法讀取小組雲端暫存，請確認網路連線";
   } finally {
-    if (!isAuto && btnLoad) btnLoad.disabled = false;
+    if (btnLoad) btnLoad.disabled = false;
   }
 }

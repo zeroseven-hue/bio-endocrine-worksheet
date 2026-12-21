@@ -68,7 +68,7 @@ function doGet(e) {
               if (String(gr[1] || "").trim() === rosterClass) {
                 var gNumR = String(parseInt(String(gr[2] || "").replace(/^'/, ""), 10) || gr[4] || "").trim();
                 var gDetR = nervousDetail(gr[7]);
-                var gMemR = nervousMembers(gr[3] || (gDetR && gDetR.members));
+                var gMemR = parseRowMembers(gr[3], gDetR);
                 var gMissR = getNervousGroupMissingInfo(gDetR, gMemR);
                 var gScoreR = (gr[5] !== "" && gr[5] != null && isFinite(Number(gr[5]))) ? Number(gr[5]) : scoreNervousGroup(gDetR).score;
                 rosterGroups.push({
@@ -113,6 +113,10 @@ function doGet(e) {
       if (rosterClass && (sheetId === "4-1" || sheetId === "4-2")) {
         var gDraftSheetR = ss.getSheetByName("單元" + sheetId + "小組暫存進度");
         if (gDraftSheetR && gDraftSheetR.getLastRow() > 1) {
+          var officialOccupiedSeats = new Set();
+          rosterGroups.forEach(function(rg) {
+            (rg.members || []).forEach(function(m) { officialOccupiedSeats.add(m); });
+          });
           var gdRowsR = gDraftSheetR.getRange(2, 1, gDraftSheetR.getLastRow() - 1, 7).getValues();
           for (var gdiR = 0; gdiR < gdRowsR.length; gdiR++) {
             var gdrR = gdRowsR[gdiR];
@@ -121,7 +125,10 @@ function doGet(e) {
             if (!gdNumR) continue;
             if (rosterGroups.some(function(g) { return String(g.groupNum) === gdNumR; })) continue;
             var gdDetR = nervousDetail(gdrR[6]);
-            var gdMemR = nervousMembers(gdrR[3] || (gdDetR && gdDetR.members));
+            var gdMemR = parseRowMembers(gdrR[3], gdDetR);
+            // 防幽靈暫存搶佔名額：無完整組員名單或全員已正式登記於他組之暫存，不放入查組清單
+            if (gdMemR.length < 3) continue;
+            if (gdMemR.every(function(m) { return officialOccupiedSeats.has(m); })) continue;
             var gdMissR = sheetId === "4-1"
               ? getNervousGroupMissingInfo(gdDetR, gdMemR)
               : getEndocrineGroupMissingInfo(gdDetR, gdMemR);
@@ -161,7 +168,7 @@ function doGet(e) {
           var rNumG = String(parseInt(String(rowG[2] || "").replace(/^'/, ""), 10) || "").trim();
           if (String(rowG[1] || "").trim() === gdClass && rNumG === gdNumParam) {
             var detG = nervousDetail(rowG[6]);
-            var memG = nervousMembers(rowG[3] || (detG && detG.members));
+            var memG = parseRowMembers(rowG[3], detG);
             var missG = sheetId === "4-1"
               ? getNervousGroupMissingInfo(detG, memG)
               : getEndocrineGroupMissingInfo(detG, memG);
@@ -349,7 +356,7 @@ function doGet(e) {
               var gNumRaw = parseInt(String(gRow[2] || "").replace(/^'/, ""), 10);
               var gNumStr = !isNaN(gNumRaw) && gNumRaw > 0 ? String(gNumRaw) : String(gRow[4] || gRow[2] || "").replace(/^'/, "").trim();
               var gDetail = nervousDetail(gRow[7]);
-              var gMembers = nervousMembers(gRow[3] || (gDetail && gDetail.members));
+              var gMembers = parseRowMembers(gRow[3], gDetail);
               var gMissing = getNervousGroupMissingInfo(gDetail, gMembers);
               var gSavedScore = (gRow[5] !== "" && gRow[5] != null && isFinite(Number(gRow[5]))) ? Number(gRow[5]) : scoreNervousGroup(gDetail).score;
               groupRecords.push({
@@ -407,7 +414,7 @@ function doGet(e) {
               var gdNum = String(parseInt(String(gdRow[2] || "").replace(/^'/, ""), 10) || "").trim();
               if (!gdNum) continue;
               var gdDetail = nervousDetail(gdRow[6]);
-              var gdMembers = nervousMembers(gdRow[3] || (gdDetail && gdDetail.members));
+              var gdMembers = parseRowMembers(gdRow[3], gdDetail);
               var gdMiss = sheetId === "4-1"
                 ? getNervousGroupMissingInfo(gdDetail, gdMembers)
                 : getEndocrineGroupMissingInfo(gdDetail, gdMembers);
@@ -900,16 +907,63 @@ function doPost(e) {
       }
 
       if (deletedCount > 0) {
+        // 同步清除同班同組的雲端暫存列，避免刪完正式紀錄又冒出幽靈黃卡
+        var gDraftClean = ss.getSheetByName("單元" + sheetId + "小組暫存進度");
+        if (gDraftClean && gDraftClean.getLastRow() > 1) {
+          var gdcVals = gDraftClean.getRange(2, 1, gDraftClean.getLastRow() - 1, 3).getValues();
+          for (var gdc = gdcVals.length - 1; gdc >= 0; gdc--) {
+            var dcCls = String(gdcVals[gdc][1] || "").trim();
+            var dcGrp = String(parseInt(String(gdcVals[gdc][2] || "").replace(/^'/, ""), 10) || "").trim();
+            if (dcCls === delClassG && dcGrp === delG) gDraftClean.deleteRow(gdc + 2);
+          }
+        }
+        SpreadsheetApp.flush();
         if (is41Del) updateNervousSummary(ss);
         if (sheetId === "4-2") updateEndocrineSummary(ss);
         return ContentService.createTextOutput(JSON.stringify({
           status: "success",
-          message: "✅ 已移除 " + delClassG + " 班 第 " + delG + " 組的誤交紀錄，第 " + delG + " 組名額已釋放！"
+          message: "✅ 已移除 " + delClassG + " 班 第 " + delG + " 組的誤交紀錄（含雲端暫存），第 " + delG + " 組名額已釋放！"
         })).setMimeType(ContentService.MimeType.JSON);
       }
       return ContentService.createTextOutput(JSON.stringify({
         status: "warning",
         message: "找不到 " + delClassG + " 班 第 " + delG + " 組的紀錄。"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 模式 B3b：🗑️ 教師儀表板一鍵刪除誤存「小組雲端暫存」（不影響正式紀錄）
+    if (data.action === "deleteGroupDraft") {
+      var ddClass = String(data.studentClass || "").trim();
+      var ddGrp = String(data.groupNum || "").replace(/^0+/, "").trim();
+      if (!ddClass || !/^[1-8]$/.test(ddGrp)) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "請指定要刪除暫存的班級與組別（1～8 組）。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      var ddSheet = ss.getSheetByName("單元" + sheetId + "小組暫存進度");
+      if (!ddSheet || ddSheet.getLastRow() <= 1) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          message: "找不到對應的小組暫存工作表。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+      var ddVals = ddSheet.getRange(2, 1, ddSheet.getLastRow() - 1, 3).getValues();
+      var ddCount = 0;
+      for (var ddi = ddVals.length - 1; ddi >= 0; ddi--) {
+        var rowClsD = String(ddVals[ddi][1] || "").trim();
+        var rowGrpD = String(parseInt(String(ddVals[ddi][2] || "").replace(/^'/, ""), 10) || "").trim();
+        if (rowClsD === ddClass && rowGrpD === ddGrp) {
+          ddSheet.deleteRow(ddi + 2);
+          ddCount++;
+        }
+      }
+      SpreadsheetApp.flush();
+      return ContentService.createTextOutput(JSON.stringify({
+        status: ddCount > 0 ? "success" : "warning",
+        message: ddCount > 0
+          ? ("✅ 已清除 " + ddClass + " 班 第 " + ddGrp + " 組的誤存小組暫存！")
+          : ("查無 " + ddClass + " 班 第 " + ddGrp + " 組的暫存列。")
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -1844,8 +1898,13 @@ function nervousSeat(raw) {
 }
 
 function nervousMembers(raw) {
-  return Array.from(new Set((Array.isArray(raw) ? raw : String(raw || "").split(/[,，]/))
+  return Array.from(new Set((Array.isArray(raw) ? raw : String(raw || "").split(/[,，、\s]+/))
     .map(nervousSeat).filter(Boolean))).sort();
+}
+
+function parseRowMembers(colD, detailObj) {
+  const fromCol = nervousMembers(colD);
+  return fromCol.length ? fromCol : nervousMembers(detailObj && detailObj.members);
 }
 
 function nervousGroupTasks(detail) {
@@ -2196,7 +2255,7 @@ function submitEndocrineGroup(ss, data) {
     "】 "
   );
   const nowTs = data.timestamp || new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
-  const values = [nowTs, cls, "'" + groupPadded, members.join("、"), "group",
+  const values = [nowTs, cls, "'" + groupPadded, members.join(", "), "group",
     result.score, missingSummaryNote + result.breakdown.join("； "), JSON.stringify(mergedDetail)];
 
   if (oldRow) {
@@ -2592,7 +2651,7 @@ function handleSaveGroupDraft(ss, sheetId, data) {
     tsNow,
     cls,
     "'" + nervousSeat(group),
-    finalMembers.join("、"),
+    finalMembers.join(", "),
     completedTasks,
     scoreRes.score,
     JSON.stringify(mergedDetail)
@@ -2656,7 +2715,7 @@ function handlePromoteGroupDraft(ss, sheetId, data) {
   }
 
   const draftDetail = nervousDetail(foundDraft[6]);
-  const draftMembers = nervousMembers(foundDraft[3] || (draftDetail && draftDetail.members));
+  const draftMembers = parseRowMembers(foundDraft[3], draftDetail);
   const groupPadded = nervousSeat(group);
   const officialSheet = is41
     ? (ss.getSheetByName(nervousSheetName("小組作答紀錄")) || ss.insertSheet(nervousSheetName("小組作答紀錄")))
@@ -2695,7 +2754,7 @@ function handlePromoteGroupDraft(ss, sheetId, data) {
   const nowTs = is41 ? new Date() : new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
   const values = is41
     ? [nowTs, cls, "'" + groupPadded, finalMembers.join(", "), group, scoreRes.score, missingSummaryNote + scoreRes.breakdown.join("； "), JSON.stringify(mergedDetail)]
-    : [nowTs, cls, "'" + groupPadded, finalMembers.join("、"), "group", scoreRes.score, missingSummaryNote + scoreRes.breakdown.join("； "), JSON.stringify(mergedDetail)];
+    : [nowTs, cls, "'" + groupPadded, finalMembers.join(", "), "group", scoreRes.score, missingSummaryNote + scoreRes.breakdown.join("； "), JSON.stringify(mergedDetail)];
 
   if (oldRow) {
     clearSheetFilterSafely(officialSheet);
@@ -2778,7 +2837,7 @@ function handleManualGroupGrade(ss, sheetId, data) {
   const nowTs = is41 ? new Date() : new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
   const values = is41
     ? [nowTs, cls, "'" + groupPadded, members.join(", "), group, scoreVal, "【教師手動補登】" + note, JSON.stringify(detail)]
-    : [nowTs, cls, "'" + groupPadded, members.join("、"), "group", scoreVal, "【教師手動補登】" + note, JSON.stringify(detail)];
+    : [nowTs, cls, "'" + groupPadded, members.join(", "), "group", scoreVal, "【教師手動補登】" + note, JSON.stringify(detail)];
 
   if (existingIdx >= 0) {
     clearSheetFilterSafely(officialSheet);

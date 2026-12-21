@@ -490,12 +490,16 @@
     body.scores-hidden .seat-score-badge,
     body.scores-hidden .seat-revision-tag,
     body.scores-hidden .seat-group-score,
+    body.scores-hidden .seat-avg-pill,
+    body.scores-hidden .group-draft-higher-score,
     body.scores-hidden .group-score-badge,
     body.scores-hidden .leaderboard-score,
     .seat-grid.hide-score .seat-score-badge,
     .seat-grid.hide-score .seat-revision-tag,
     .seat-grid.hide-score .seat-group-score,
-    .group-grid.hide-score .group-score-badge {
+    .seat-grid.hide-score .seat-avg-pill,
+    .group-grid.hide-score .group-score-badge,
+    .group-grid.hide-score .group-draft-higher-score {
       display: none !important;
     }
     .seat-done-hidden-fallback {
@@ -844,7 +848,7 @@
   <header class="navbar">
     <a href="index.html" class="navbar-brand">
       <span>🧬 國中生物數位學習單平台</span>
-      <span class="navbar-badge">教師專用即時儀表板</span>
+      <span class="navbar-badge">教師專用即時儀表板 v6.17</span>
     </a>
     <div class="nav-actions">
       <a href="index.html" class="btn-nav" style="background: rgba(255,255,255,0.15); color: #fff;">🏠 回派卷總覽大廳</a>
@@ -1651,6 +1655,20 @@
               : `第 ${gRec.groupNum} 組尚有缺漏：${(gRec.missingTasks || []).join('、')}${(gRec.unclaimedMembers || []).length ? '｜未認領：' + gRec.unclaimedMembers.join(',') : ''}`;
             pill.innerHTML = `第${gRec.groupNum}組<span class="seat-group-score">·${gRec.score ?? 0}分</span> ${isComplete ? '✅' : `⚠️缺${Math.max(1, missCount)}項`}`;
             card.querySelector('.seat-status-text').appendChild(pill);
+            // 即時顯示「個人＋小組平均」小膠囊（自動隨隱藏分數同步遮蔽）
+            if (group.activeRecords.length > 0 && !group.isConflict) {
+              const indivRec = group.activeRecords[0];
+              const indivSc = (typeof indivRec.firstScore === 'number') ? indivRec.firstScore : Number(indivRec.score);
+              const grpSc = Number(gRec.score);
+              if (Number.isFinite(indivSc) && Number.isFinite(grpSc)) {
+                const avgVal = Math.round(((indivSc + grpSc) / 2) * 10) / 10;
+                const avgPill = document.createElement('div');
+                avgPill.className = 'seat-avg-pill';
+                avgPill.style.cssText = 'font-size:0.7rem; font-weight:900; color:#0369a1; margin-top:2px;';
+                avgPill.textContent = `均 ${avgVal}`;
+                card.querySelector('.seat-status-text').appendChild(avgPill);
+              }
+            }
           }
         }
       }
@@ -1780,14 +1798,23 @@
           bodyHtml = `<div class="group-missing-box">${parts.join('')}</div>`;
         }
 
+        const totalTasksForCard = unitVal === '4-1' ? 9 : 15;
+        const doneTasksForCard = (rec.detail && rec.detail.manual === true) ? totalTasksForCard : Math.max(0, totalTasksForCard - missingTasks.length);
+        const newerDraft = currentGroupDraftMap.get(gKey);
+        const hasHigherDraft = newerDraft && Number(newerDraft.previewScore || 0) > Number(rec.score || 0);
+        const higherDraftHtml = hasHigherDraft
+          ? `<div class="group-draft-higher-score" style="margin-top:4px; font-size:0.73rem; font-weight:800; color:#b45309; background:#fef3c7; border:1px solid #fcd34d; border-radius:6px; padding:3px 6px;">💡 雲端暫存較高：${newerDraft.previewScore} 分（點此檢視/採計）</div>`
+          : '';
+
         cardsHtml.push(`
           <div class="group-card clickable ${isComplete ? 'complete' : 'incomplete'}" onclick="showGroupDetailModal('${gKey}')">
             <div class="group-card-top">
               <span class="group-card-name">第 ${g} 組 ${isComplete ? '🟢' : '🟠'}</span>
               <span class="group-score-badge">${rec.score ?? 0} 分</span>
             </div>
-            <div class="group-members-line">👥 ${membersText}</div>
+            <div class="group-members-line">👥 ${membersText} ｜ 已填 ${doneTasksForCard}/${totalTasksForCard} 題</div>
             ${bodyHtml}
+            ${higherDraftHtml}
           </div>
         `);
       }
@@ -1818,15 +1845,48 @@
           <div>📊 <strong>暫存進度：</strong>已填 ${completedTasks}/${totalTasks} 項｜預估分數：<b>${draftRec.previewScore ?? 0} 分</b></div>
           ${missingTasks.length ? `<div style="margin-top:4px;">⚠️ <strong>尚缺項目：</strong>${missingTasks.join('、')}</div>` : '<div style="color:#15803d; margin-top:4px;">✅ 所有任務皆已填齊！</div>'}
           ${unclaimed.length ? `<div>👤 <strong>尚未認領組員：</strong>${unclaimed.join('、')} 號</div>` : ''}
-          <div style="margin-top:10px;">
+          <div style="margin-top:10px; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
             <button type="button" onclick="promoteGroupDraftFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.55rem 1rem; border:none; border-radius:8px; background:#059669; color:#fff; font-weight:800; font-size:0.9rem; cursor:pointer;">
               ✅ 一鍵轉為正式小組成績（採計 ${draftRec.previewScore ?? 0} 分）
+            </button>
+            <button type="button" onclick="deleteGroupDraftFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.5rem 0.85rem; border:1.5px solid #fca5a5; border-radius:8px; background:#fee2e2; color:#dc2626; font-weight:800; font-size:0.84rem; cursor:pointer;">
+              🗑️ 刪除此誤存暫存
             </button>
           </div>
         </div>
         <div style="font-size:0.83rem; color:#64748b;">最後暫存時間：${draftRec.timestamp || '無'}</div>
       `;
       document.getElementById('studentDetailModal').classList.add('active');
+    }
+
+    async function deleteGroupDraftFromDashboard(classVal, unitVal, groupNum, btnEl) {
+      if (!confirm(`確定要刪除【${classVal} 班 第 ${groupNum} 組】的誤存雲端暫存嗎？（不影響正式已交紀錄）`)) return;
+      const orig = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = '⏳ 刪除中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'deleteGroupDraft',
+            sheetId: unitVal,
+            studentClass: classVal,
+            groupNum: groupNum
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '已刪除暫存！');
+        if (data.status === 'success') {
+          document.getElementById('studentDetailModal').classList.remove('active');
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 刪除失敗，請確認網路連線後再試。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
     }
 
     async function promoteGroupDraftFromDashboard(classVal, unitVal, groupNum, btnEl) {
@@ -2118,8 +2178,19 @@
         </div>
       `;
 
+      const newerDraftG = currentGroupDraftMap.get(String(gKey));
+      const higherDraftBannerHtml = (newerDraftG && Number(newerDraftG.previewScore || 0) > Number(rec.score || 0))
+        ? `<div style="background:#fefce8; border:2px solid #eab308; border-radius:10px; padding:0.75rem 0.9rem; margin-bottom:0.85rem; color:#854d0e; font-weight:700; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
+             <span>💡 雲端暫存有較高分進度：<b>${newerDraftG.previewScore} 分</b>（已填 ${newerDraftG.completedTasks ?? 0}/${newerDraftG.totalTasks ?? (unitVal === '4-1' ? 9 : 15)} 項）</span>
+             <button type="button" onclick="promoteGroupDraftFromDashboard('${classVal}', '${unitVal}', '${gKey}', this)" style="padding:0.45rem 0.85rem; border:none; border-radius:8px; background:#059669; color:#fff; font-weight:800; font-size:0.84rem; cursor:pointer;">
+               ⬆️ 採計較高分之雲端暫存（${newerDraftG.previewScore} 分）
+             </button>
+           </div>`
+        : '';
+
       document.getElementById('modalDetailBody').innerHTML = `
         ${statusBanner}
+        ${higherDraftBannerHtml}
         ${teacherActionBarHtml}
         <div style="margin-bottom:0.65rem; font-size:0.85rem; color:#64748b;">
           👥 出席組員：<b>${(rec.members || []).join('、') || '無'} 號</b> ｜ 最後更新：${rec.timestamp || '無'}
