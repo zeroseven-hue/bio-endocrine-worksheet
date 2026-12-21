@@ -161,14 +161,14 @@
       <!-- 小組出席組員座號設定抽換槽 -->
       <div class="group-members-container hidden" id="groupMembersSlot">
         <div class="members-header">
-          <span>組員座號設定（點名到齊座號，後續每題須由組員認領）：</span>
+          <span>組員座號設定（點名到齊座號；可 1 台共用，也可多人多台平板分著寫自動合併）：</span>
         </div>
         <div class="members-grid" id="membersGrid">
           <!-- 動態渲染出席組員座號下拉 -->
         </div>
         <div id="groupCloudRosterBanner" class="hidden" style="margin-top:0.75rem; padding:0.75rem 1rem; border-radius:12px; font-size:0.9rem; line-height:1.55;"></div>
         <div id="groupCloudDraftBar" style="margin-top:0.65rem; padding:0.65rem 0.9rem; border-radius:12px; background:rgba(14,165,233,0.08); border:1.5px solid rgba(14,165,233,0.3); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.5rem;">
-          <span id="groupCloudDraftStatus" style="font-size:0.84rem; font-weight:700; color:#0369a1;">☁️ 小組雲端防掉單：切換分頁自動暫存，換平板也可接續填寫</span>
+          <span id="groupCloudDraftStatus" style="font-size:0.84rem; font-weight:700; color:#0369a1;">☁️ 支援 1 台共用或多台平板分著寫（只填自己負責題目並選認領座號，隊友題目留空勿亂填；切換分頁自動雲端暫存）</span>
           <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
             <button type="button" id="btnLoadGroupCloudDraft" style="padding:0.38rem 0.75rem; border-radius:8px; border:1.5px solid #0284c7; background:#fff; color:#0369a1; font-weight:800; font-size:0.82rem; cursor:pointer;">☁️ 載入小組暫存</button>
             <button type="button" id="btnSaveGroupCloudDraft" style="padding:0.38rem 0.75rem; border-radius:8px; border:none; background:#0284c7; color:#fff; font-weight:800; font-size:0.82rem; cursor:pointer;">💾 暫存小組進度</button>
@@ -1256,7 +1256,7 @@
       <!-- 小組全域提交按鈕區 -->
       <div class="submit-action-box" style="margin-top: 24px;">
         <div class="submit-warning" id="groupSubmitWarning">
-          同組可分開提交。請填齊出席組員座號，並認領這次作答的任務。
+          💡 可 1 台平板共用，也可多台平板分著寫！請為本台作答的每題選好「認領組員座號」（隊友負責的題目留空即可），各自按送出後雲端會自動合併並重算全組總分，請確認出現「綠色雲端回讀回執」即完成入帳！
         </div>
         <div class="action-buttons">
           <button type="button" class="cyber-btn secondary-btn hidden" id="btnNextGroupInline" style="border-color:#f59e0b; color:#b45309; background:#fffbeb; font-weight:800;">
@@ -1264,7 +1264,7 @@
           </button>
           <button type="button" class="cyber-btn glow-submit-btn" id="btnSubmitGroup">
             <span class="btn-icon">🤝</span>
-            <span class="btn-text">送出本次小組作答</span>
+            <span class="btn-text">送出本次小組作答（雲端自動合併）</span>
           </button>
         </div>
       </div>
