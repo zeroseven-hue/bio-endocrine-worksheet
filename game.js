@@ -21,6 +21,8 @@ let lockedClassFromUrl = "";
 let isCurrentClassLocked = false;
 let isCloudDraftSupported = false; // 自動偵測 GAS 是否已部署新版 Code.gs，防止舊版把暫存誤寫成 0 分
 let lastCloudAutoSaveAt = 0;
+let autoLoadedIdentityKey = "";
+let autoLoadDraftTimer = null;
 
 // ==================== 1. 初始化班級座號與事件掛載 ====================
 document.addEventListener("DOMContentLoaded", () => {
@@ -288,6 +290,7 @@ function bindModeSwitching() {
       } else if (validChineseRegex.test(val) && !isRepeated) {
         nameFeedback.textContent = "✅ 姓名格式正確";
         nameFeedback.className = "valid-feedback success";
+        scheduleAutoLoadCloudDraft();
       } else {
         nameFeedback.textContent = "⚠️ 請輸入 2~5 個繁體中文字（不含符號或純英數）";
         nameFeedback.className = "valid-feedback error";
@@ -417,12 +420,20 @@ function updateReadyToSubmitBanner(allDone) {
     banner.id = "readyToSubmitBanner";
     banner.style.cssText = "margin-top:0.75rem; padding:0.75rem 1rem; background:linear-gradient(135deg,#ecfdf5,#fefce8); border:2px solid #f59e0b; border-radius:12px; color:#065f46; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.65rem; font-weight:800; font-size:0.92rem;";
     banner.innerHTML = `
-      <span>🎉 全部 7 關都填完囉！目前僅為暫存，請務必點下方【🚀 前往第 7 關正式送出】並按確認，老師才看得到成績！</span>
-      <button type="button" id="btnJumpToFinalSubmit" style="padding:0.45rem 0.95rem; border:none; border-radius:8px; background:#059669; color:#ffffff; font-weight:800; font-size:0.88rem; cursor:pointer; white-space:nowrap;">
-        🚀 前往第 7 關正式送出
-      </button>
+      <span>🎉 全部 7 關都填完囉！目前僅為暫存，請務必點右方按鈕正式交卷，老師才看得到成績！</span>
+      <span style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+        <button type="button" id="btnDirectSubmitFromBanner" style="padding:0.45rem 0.95rem; border:none; border-radius:8px; background:#059669; color:#ffffff; font-weight:800; font-size:0.88rem; cursor:pointer; white-space:nowrap;">
+          ✅ 立即正式交卷
+        </button>
+        <button type="button" id="btnJumpToFinalSubmit" style="padding:0.45rem 0.85rem; border:1.5px solid #059669; border-radius:8px; background:#ffffff; color:#065f46; font-weight:800; font-size:0.86rem; cursor:pointer; white-space:nowrap;">
+          🚀 前往第 7 關檢視
+        </button>
+      </span>
     `;
     stepperNav.insertAdjacentElement("afterend", banner);
+    banner.querySelector("#btnDirectSubmitFromBanner").addEventListener("click", () => {
+      handleSubmitIndividual();
+    });
     banner.querySelector("#btnJumpToFinalSubmit").addEventListener("click", () => {
       goToStep(7);
       setTimeout(() => {
@@ -566,6 +577,13 @@ function bindInputListeners() {
           }
         } catch(e) {}
       }
+      scheduleAutoLoadCloudDraft();
+    });
+  }
+  const stdSeatEl = document.getElementById("studentSeat");
+  if (stdSeatEl) {
+    stdSeatEl.addEventListener("change", () => {
+      scheduleAutoLoadCloudDraft();
     });
   }
   // 所有 input / select / textarea 變更皆觸發微緩衝暫存
@@ -1908,15 +1926,73 @@ function updateClassLockBanner(cls) {
   }
 }
 
-/** ☁️ 綁定「載入上節課進度」與「暫存進度到雲端」按鈕 */
+/** ☁️ 綁定「載入上節課進度」與「暫存進度到雲端」按鈕，以及非破壞合併工具 */
 function bindCloudDraftButtons() {
   const btnSave = document.getElementById("btnSaveCloudDraft");
   const btnLoad = document.getElementById("btnLoadCloudDraft");
   if (btnSave) btnSave.addEventListener("click", () => saveCloudDraft(false));
-  if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft());
+  if (btnLoad) btnLoad.addEventListener("click", () => loadCloudDraft(false));
 }
 
-/** 💾 暫存進度到雲端（支援手動點擊 & 換關背景靜默自動備份） */
+function isIndividualFieldNonEmpty(val) {
+  if (Array.isArray(val)) return val.length > 0;
+  return val !== null && val !== undefined && String(val).trim() !== "";
+}
+
+function countIndividualAnsweredFields(obj) {
+  if (!obj || typeof obj !== "object") return 0;
+  return Object.keys(obj).filter(k => k !== "class" && k !== "seat" && k !== "name" && isIndividualFieldNonEmpty(obj[k])).length;
+}
+
+function mergeIndividualDraftObjects(cloudObj, localObj) {
+  const merged = {};
+  const restoredKeys = [];
+  const base = (cloudObj && typeof cloudObj === "object") ? cloudObj : {};
+  const local = (localObj && typeof localObj === "object") ? localObj : {};
+
+  Object.keys(base).forEach(k => {
+    merged[k] = Array.isArray(base[k]) ? base[k].slice() : base[k];
+  });
+  Object.keys(local).forEach(k => {
+    if (k === "class" || k === "seat" || k === "name") {
+      if (String(local[k] || "").trim() !== "") merged[k] = local[k];
+      return;
+    }
+    const localFilled = isIndividualFieldNonEmpty(local[k]);
+    const cloudFilled = isIndividualFieldNonEmpty(merged[k]);
+    if (localFilled) {
+      merged[k] = Array.isArray(local[k]) ? local[k].slice() : local[k];
+    } else if (cloudFilled) {
+      restoredKeys.push(k);
+    } else if (!(k in merged)) {
+      merged[k] = local[k];
+    }
+  });
+  // 若 cloud 有 local 完全沒有的欄位也算補回
+  Object.keys(base).forEach(k => {
+    if (k !== "class" && k !== "seat" && k !== "name" && isIndividualFieldNonEmpty(base[k]) && !isIndividualFieldNonEmpty(local[k]) && !restoredKeys.includes(k)) {
+      restoredKeys.push(k);
+    }
+  });
+  return { merged, restoredCount: restoredKeys.length };
+}
+
+function scheduleAutoLoadCloudDraft() {
+  clearTimeout(autoLoadDraftTimer);
+  autoLoadDraftTimer = setTimeout(() => {
+    if (currentMode !== "individual") return;
+    const cls = document.getElementById("studentClass")?.value || "";
+    const seat = document.getElementById("studentSeat")?.value || "";
+    const name = document.getElementById("studentName")?.value.trim() || "";
+    if (!cls || !seat || !/^[\u4e00-\u9fa5]{2,5}$/.test(name)) return;
+    if (/(.)\1{2,}/.test(name)) return;
+    const key = `${cls}|${seat}|${name}`;
+    if (key === autoLoadedIdentityKey) return;
+    loadCloudDraft(true);
+  }, 650);
+}
+
+/** 💾 暫存進度到雲端（支援手動點擊 & 換關背景靜默自動備份，並執行前後端非破壞合併） */
 async function saveCloudDraft(isSilent) {
   const cls = document.getElementById("studentClass")?.value || "";
   const seat = document.getElementById("studentSeat")?.value || "";
@@ -1931,13 +2007,19 @@ async function saveCloudDraft(isSilent) {
     return;
   }
 
+  saveCurrentData();
+  const localDraft = JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}");
+  const answeredCount = countIndividualAnsweredFields(localDraft);
+
+  // 🛡️ 靜默自動存檔防護：若新平板上還一題都沒填，絕不送出空白草稿去干擾雲端！
+  if (isSilent && answeredCount === 0) return;
+
   if (isSilent && Date.now() - lastCloudAutoSaveAt < 20000) return;
 
   // 🛡️ 安全防護：若偵測到 GAS 仍是舊版 Code.gs，絕不送出 saveDraft POST（避免舊版後端誤寫成 0 分覆蓋正式成績！）
   if (!isCloudDraftSupported) {
     await checkClassLockStatus(cls);
     if (!isCloudDraftSupported) {
-      saveCurrentData();
       if (!isSilent) {
         alert("💾 已先為您安全暫存於本機平板！\n\n（提醒：老師尚未更新部署新版 Google Apps Script，故目前暫停雲端草稿寫入，避免影響正式成績。）");
       }
@@ -1947,7 +2029,6 @@ async function saveCloudDraft(isSilent) {
 
   lastCloudAutoSaveAt = Date.now();
 
-  saveCurrentData();
   updateStepperCheckmarks();
   let completedCount = 0;
   for (let s = 1; s <= 7; s++) {
@@ -1970,7 +2051,7 @@ async function saveCloudDraft(isSilent) {
       studentName: name,
       progressCount: completedCount,
       previewScore: score,
-      draftData: JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}"),
+      draftData: localDraft,
       timestamp: new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })
     };
     const res = await fetch(GAS_URL, {
@@ -1985,9 +2066,35 @@ async function saveCloudDraft(isSilent) {
       if (statusEl) statusEl.textContent = "🔒 老師目前暫停收卷，暫存未寫入雲端";
       if (!isSilent) alert(data.message || "老師目前已暫停收卷！");
     } else {
+      // 🔄 若雲端回傳非破壞合併後的完整草稿（保留了本平板缺少的先前關卡），立即補回本機畫面！
+      let finalProg = completedCount;
+      let mergedBack = false;
+      if (data && data.draftData && typeof data.draftData === "object") {
+        const mergeCheck = mergeIndividualDraftObjects(data.draftData, localDraft);
+        if (mergeCheck.restoredCount > 0) {
+          mergeCheck.merged.class = cls;
+          mergeCheck.merged.seat = seat;
+          mergeCheck.merged.name = name;
+          localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(mergeCheck.merged));
+          loadSavedData();
+          applyLockedClassFromUrl();
+          updateStepperCheckmarks();
+          mergedBack = true;
+          autoLoadedIdentityKey = `${cls}|${seat}|${name}`;
+        }
+      }
+      if (data && typeof data.progressCount === "number") finalProg = data.progressCount;
       const t = new Date().toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      if (statusEl) statusEl.textContent = `☁️ 已雲端備份（完成 ${completedCount}/7 關 · ${t}）`;
-      if (!isSilent) showToast(`☁️ 進度已安全存到雲端（完成 ${completedCount}/7 關），下節課換平板也能載入！`);
+      if (statusEl) {
+        statusEl.textContent = mergedBack
+          ? `☁️ 已合併保留先前關卡（完成 ${finalProg}/7 關 · ${t}）`
+          : `☁️ 已雲端備份（完成 ${finalProg}/7 關 · ${t}）`;
+      }
+      if (mergedBack) {
+        showToast(`☁️ 已自動合併您先前寫過的關卡，前面的答案都保留囉！（${finalProg}/7 關）`);
+      } else if (!isSilent) {
+        showToast(`☁️ 進度已安全存到雲端（完成 ${finalProg}/7 關），下節課換平板也能載入！`);
+      }
     }
   } catch (err) {
     if (statusEl) statusEl.textContent = "💾 雲端暫時離線，已安全留存於本機暫存";
@@ -1997,23 +2104,27 @@ async function saveCloudDraft(isSilent) {
   }
 }
 
-/** ☁️ 跨平板載入上節課雲端進度 */
-async function loadCloudDraft() {
+/** ☁️ 跨平板載入上節課雲端進度（支援手動按鈕 & 填妥身分後靜默自動找回合併） */
+async function loadCloudDraft(isAuto = false) {
   const cls = document.getElementById("studentClass")?.value || "";
   const seat = document.getElementById("studentSeat")?.value || "";
   const name = document.getElementById("studentName")?.value.trim() || "";
   const validName = /^[\u4e00-\u9fa5]{2,5}$/.test(name);
 
   if (!cls || !seat || !validName) {
-    alert("⚠️ 請先選好您的【班級、座號】並輸入【真實姓名】，系統才能從雲端找回您上節課的進度！");
-    document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    if (!isAuto) {
+      alert("⚠️ 請先選好您的【班級、座號】並輸入【真實姓名】，系統才能從雲端找回您上節課的進度！");
+      document.getElementById("identityCard").scrollIntoView({ behavior: "smooth" });
+    }
     return;
   }
 
+  autoLoadedIdentityKey = `${cls}|${seat}|${name}`;
+
   const btnLoad = document.getElementById("btnLoadCloudDraft");
   const statusEl = document.getElementById("cloudDraftStatus");
-  if (btnLoad) btnLoad.disabled = true;
-  if (statusEl) statusEl.textContent = "🔎 正在向雲端查詢您的上節課進度...";
+  if (!isAuto && btnLoad) btnLoad.disabled = true;
+  if (!isAuto && statusEl) statusEl.textContent = "🔎 正在向雲端查詢您的上節課進度...";
 
   try {
     const url = `${GAS_URL}?action=getDraft&sheetId=4-2&studentClass=${encodeURIComponent(cls)}&studentSeat=${encodeURIComponent(seat)}&studentName=${encodeURIComponent(name)}`;
@@ -2021,6 +2132,7 @@ async function loadCloudDraft() {
     const data = await res.json();
 
     if (data && typeof data.isLocked === "boolean") {
+      isCloudDraftSupported = true;
       isCurrentClassLocked = data.isLocked;
       updateClassLockBanner(cls);
     }
@@ -2030,7 +2142,9 @@ async function loadCloudDraft() {
 
     if (data && data.hasDraft && data.draft && data.draft.draftData) {
       restoredObj = data.draft.draftData;
-      noticeMsg = `✅ 已找回上節課雲端暫存進度（已完成 ${data.draft.progressCount || 0}/7 關）！請繼續作答。`;
+      noticeMsg = isAuto
+        ? `☁️ 已自動找回上節課進度（已完成 ${data.draft.progressCount || 0}/7 關），前面的作答都在喔！`
+        : `✅ 已找回上節課雲端暫存進度（已完成 ${data.draft.progressCount || 0}/7 關）！請繼續作答。`;
     } else if (data && data.alreadySubmitted && data.submitted && data.submitted.answers) {
       restoredObj = data.submitted.answers;
       noticeMsg = `📝 已載入您先前交卷的作答內容（首次鎖定成績：${data.submitted.firstScore} 分，可於本畫面檢視或訂正）。`;
@@ -2045,25 +2159,41 @@ async function loadCloudDraft() {
     }
 
     if (restoredObj) {
-      restoredObj.class = cls;
-      restoredObj.seat = seat;
-      restoredObj.name = name;
-      localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(restoredObj));
+      // 🔄 非破壞合併：僅在目前本機也屬於同一位學生（或尚未填寫姓名）時保留新填的題目
+      saveCurrentData();
+      let sameIdentityLocal = {};
+      try {
+        const curLocal = JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}");
+        const localName = String(curLocal.name || "").trim();
+        const localCls = String(curLocal.class || "").trim();
+        if ((!localName || localName === name) && (!localCls || localCls === cls)) {
+          sameIdentityLocal = curLocal;
+        }
+      } catch (e) {}
+
+      const mergedRes = mergeIndividualDraftObjects(restoredObj, sameIdentityLocal);
+      const finalObj = mergedRes.merged;
+      finalObj.class = cls;
+      finalObj.seat = seat;
+      finalObj.name = name;
+      localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(finalObj));
       localStorage.setItem('BIO_4_2_LAST_TIMESTAMP', Date.now().toString());
       loadSavedData();
       applyLockedClassFromUrl();
       updateStepperCheckmarks();
       if (statusEl) statusEl.textContent = noticeMsg;
       showToast(noticeMsg);
-    } else {
+    } else if (!isAuto) {
       const noMsg = `ℹ️ 雲端目前查無【${cls} 班 ${seat} 號 ${name}】的上節課暫存，請直接從第 1 關開始作答！`;
       if (statusEl) statusEl.textContent = noMsg;
       alert(noMsg);
     }
   } catch (err) {
-    if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
-    alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
+    if (!isAuto) {
+      if (statusEl) statusEl.textContent = "⚠️ 雲端載入失敗，請確認網路連線後再試";
+      alert("⚠️ 無法連線到雲端試算表，請確認網路連線後再試一次！");
+    }
   } finally {
-    if (btnLoad) btnLoad.disabled = false;
+    if (!isAuto && btnLoad) btnLoad.disabled = false;
   }
 }

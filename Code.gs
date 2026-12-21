@@ -405,7 +405,7 @@ function doPost(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    // 模式 A-1：學生跨節課雲端暫存進度（不鎖定、不覆蓋正式分數，供下節課跨平板一鍵載入）
+    // 模式 A-1：學生跨節課雲端暫存進度（不鎖定、不覆蓋正式分數，非破壞欄位合併：補寫後面絕不覆蓋前面已填答案！）
     if (data.action === "saveDraft") {
       var draftClass = String(data.studentClass || data.class || "").trim();
       var draftRawSeat = parseInt(data.studentSeat || "", 10);
@@ -427,36 +427,107 @@ function doPost(e) {
         draftSheet.setFrozenRows(1);
       }
 
+      var incomingDraftObj = {};
+      try {
+        incomingDraftObj = typeof data.draftData === "object" && data.draftData !== null
+          ? JSON.parse(JSON.stringify(data.draftData))
+          : (JSON.parse(String(data.draftData || "{}")) || {});
+      } catch (e) {
+        incomingDraftObj = {};
+      }
+
+      var matchingDraftRows = [];
+      if (draftSheet.getLastRow() > 1 && draftClass && draftName) {
+        var existingDrafts = draftSheet.getRange(2, 2, draftSheet.getLastRow() - 1, 6).getValues();
+        for (var drIdx = 0; drIdx < existingDrafts.length; drIdx++) {
+          if (String(existingDrafts[drIdx][0]).trim() === draftClass && String(existingDrafts[drIdx][2]).trim() === draftName) {
+            matchingDraftRows.push({
+              rowNum: drIdx + 2,
+              progressCount: Number(existingDrafts[drIdx][3] || 0),
+              previewScore: Number(existingDrafts[drIdx][4] || 0),
+              rawJson: existingDrafts[drIdx][5]
+            });
+          }
+        }
+      }
+
+      var existingDraftRow = matchingDraftRows.length > 0 ? matchingDraftRows[0].rowNum : -1;
+      var mergedObj = {};
+      var preservedCount = 0;
+      var existingMaxProgress = 0;
+      var existingMaxScore = 0;
+
+      if (matchingDraftRows.length > 0) {
+        for (var mr = 0; mr < matchingDraftRows.length; mr++) {
+          var mRow = matchingDraftRows[mr];
+          if (mRow.progressCount > existingMaxProgress) existingMaxProgress = mRow.progressCount;
+          if (mRow.previewScore > existingMaxScore) existingMaxScore = mRow.previewScore;
+          var parsedOld = {};
+          try {
+            parsedOld = typeof mRow.rawJson === "string" ? (JSON.parse(mRow.rawJson) || {}) : (mRow.rawJson || {});
+          } catch (e) {
+            parsedOld = {};
+          }
+          mergedObj = mergeIndividualDraftData(mergedObj, parsedOld);
+        }
+        var mergeRes = mergeIndividualDraftDataWithStats(mergedObj, incomingDraftObj);
+        mergedObj = mergeRes.merged;
+        preservedCount = mergeRes.preservedCount;
+      } else {
+        mergedObj = incomingDraftObj;
+      }
+
+      if (draftClass) mergedObj.class = draftClass;
+      if (draftSeat) mergedObj.seat = draftSeat;
+      if (draftName) mergedObj.name = draftName;
+
+      var finalProgress = Number(data.progressCount || 0);
+      var finalScore = Number(data.previewScore || 0);
+
+      if (sheetId === "4-2") {
+        var stats42 = computeEndocrineIndividualDraftStats(mergedObj);
+        finalProgress = stats42.progressCount;
+        finalScore = stats42.previewScore;
+      } else if (sheetId === "4-1") {
+        var stats41 = computeNervousIndividualDraftStats(mergedObj);
+        finalProgress = Math.max(stats41.progressCount, existingMaxProgress, Number(data.progressCount || 0));
+        finalScore = preservedCount > 0 ? Math.max(existingMaxScore, Number(data.previewScore || 0)) : Number(data.previewScore || 0);
+      } else if (matchingDraftRows.length > 0) {
+        finalProgress = Math.max(existingMaxProgress, Number(data.progressCount || 0));
+        finalScore = preservedCount > 0 ? Math.max(existingMaxScore, Number(data.previewScore || 0)) : Number(data.previewScore || 0);
+      }
+
       var draftRowValues = [
         data.timestamp || new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }),
         draftClass,
         "'" + draftSeat,
         draftName || "未具名",
-        Number(data.progressCount || 0),
-        Number(data.previewScore || 0),
-        typeof data.draftData === "object" ? JSON.stringify(data.draftData) : String(data.draftData || "{}")
+        finalProgress,
+        finalScore,
+        JSON.stringify(mergedObj)
       ];
-
-      var existingDraftRow = -1;
-      if (draftSheet.getLastRow() > 1 && draftClass && draftName) {
-        var existingDrafts = draftSheet.getRange(2, 2, draftSheet.getLastRow() - 1, 3).getValues();
-        for (var drIdx = 0; drIdx < existingDrafts.length; drIdx++) {
-          if (String(existingDrafts[drIdx][0]).trim() === draftClass && String(existingDrafts[drIdx][2]).trim() === draftName) {
-            existingDraftRow = drIdx + 2;
-            break;
-          }
-        }
-      }
 
       if (existingDraftRow > 0) {
         draftSheet.getRange(existingDraftRow, 1, 1, 7).setValues([draftRowValues]);
+        // 若先前有重複暫存列（如同人兩筆舊資料），由下往上清掉避免干擾
+        for (var delIdx = matchingDraftRows.length - 1; delIdx >= 1; delIdx--) {
+          draftSheet.deleteRow(matchingDraftRows[delIdx].rowNum);
+        }
+        SpreadsheetApp.flush();
       } else {
-        draftSheet.appendRow(draftRowValues);
+        safeAppendRow(draftSheet, draftRowValues);
       }
 
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
-        message: "☁️ 進度已安全暫存至雲端（已完成 " + Number(data.progressCount || 0) + " 關），下節課換平板輸入姓名即可無縫續寫！"
+        merged: existingDraftRow > 0,
+        preservedCount: preservedCount,
+        progressCount: finalProgress,
+        previewScore: finalScore,
+        draftData: mergedObj,
+        message: preservedCount > 0
+          ? ("☁️ 已自動合併保留您先前填寫的 " + preservedCount + " 個欄位（目前完成 " + finalProgress + " 關），前面的作答不會消失！")
+          : ("☁️ 進度已安全暫存至雲端（已完成 " + finalProgress + " 關），下節課換平板輸入姓名即可無縫續寫！")
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -469,7 +540,7 @@ function doPost(e) {
         formatAttendanceSheet(attSheet);
       }
 
-      attSheet.appendRow([
+      safeAppendRow(attSheet, [
         new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }),
         data.studentClass,
         sheetId === "4-1" ? nervousAttendanceId() : sheetId,
@@ -538,8 +609,7 @@ function doPost(e) {
 
         // 重新依班級、座號排序並美化格式
         try {
-          var dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn());
-          dataRange.sort([
+          safeSortSheet(sheet, [
             { column: 2, ascending: true },
             { column: 3, ascending: true }
           ]);
@@ -779,26 +849,25 @@ function doPost(e) {
         pClass,
         "'" + finalSeat,
         finalName,
-        sheetId === "4-1" ? "individual" : "個人速記",
+        "individual",
         previewScore,
         "【首交鎖定 " + previewScore + "分｜第1次】 教師自雲端暫存一鍵轉正式入帳（已完成 " + progressCount + " 關）",
         JSON.stringify(ansObjP)
       ];
 
       if (existingOfficialRow > 0 && isLegacyZero) {
+        clearSheetFilterSafely(officialSheetP);
         officialSheetP.getRange(existingOfficialRow, 1, 1, 8).setValues([pRowValues]);
+        SpreadsheetApp.flush();
       } else {
-        officialSheetP.appendRow(pRowValues);
+        safeAppendRow(officialSheetP, pRowValues);
       }
 
-      if (officialSheetP.getLastRow() > 2) {
-        try {
-          officialSheetP.getRange(2, 1, officialSheetP.getLastRow() - 1, officialSheetP.getLastColumn()).sort([
-            { column: 2, ascending: true },
-            { column: 3, ascending: true }
-          ]);
-        } catch (e) {}
-      }
+      safeSortSheet(officialSheetP, [
+        { column: 2, ascending: true },
+        { column: 3, ascending: true }
+      ]);
+      SpreadsheetApp.flush();
 
       if (sheetId === "4-1") updateNervousSummary(ss);
 
@@ -806,6 +875,144 @@ function doPost(e) {
         status: "success",
         recordedScore: previewScore,
         message: "✅ 已將 " + pClass + " 班 " + finalSeat + " 號 " + finalName + " 的雲端暫存（" + previewScore + " 分）轉為正式成績並更新總表！"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 模式 B4：✅ 教師儀表板一鍵將本班「已滿關」黃卡雲端暫存批次轉為正式個人成績
+    if (data.action === "promoteClassDrafts") {
+      var pcClass = String(data.studentClass || "").trim();
+      var defaultMinSteps = sheetId === "4-1" ? 5 : 7;
+      var minSteps = Number(data.minSteps || defaultMinSteps);
+      var pcDraftSheet = ss.getSheetByName("單元" + sheetId + "暫存進度");
+      if (!pcDraftSheet || pcDraftSheet.getLastRow() <= 1) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "warning",
+          promotedCount: 0,
+          message: "目前查無單元 " + sheetId + " 的雲端暫存紀錄。"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      var pcOfficialName = sheetId === "4-1" ? nervousSheetName("作答紀錄") : "單元" + sheetId + "作答紀錄";
+      var pcOfficialSheet = ss.getSheetByName(pcOfficialName);
+      if (!pcOfficialSheet) {
+        pcOfficialSheet = ss.insertSheet(pcOfficialName);
+        pcOfficialSheet.appendRow(["時間戳記", "班級", "座號", "姓名", "組別/模式", "系統初評分數", "評分明細", "作答詳情 (JSON 原始紀錄)"]);
+        formatBioSheet(pcOfficialSheet);
+      }
+
+      // 整理已存在之正式個人成績（非 0 分有效紀錄跳過，舊版 0 分列可覆蓋）
+      var officialByName = {};
+      if (pcOfficialSheet.getLastRow() > 1) {
+        var oVals = pcOfficialSheet.getRange(2, 2, pcOfficialSheet.getLastRow() - 1, 7).getValues();
+        for (var oi = 0; oi < oVals.length; oi++) {
+          var oCls = String(oVals[oi][0] || "").trim();
+          var oName = String(oVals[oi][2] || "").trim();
+          var oMode = String(oVals[oi][3] || "").trim();
+          if (oCls !== pcClass || oMode === "group" || !oName) continue;
+          var oSc = Number(oVals[oi][4] || 0);
+          var oJson = String(oVals[oi][6] || "").trim();
+          var isZeroLegacy = (oSc === 0 && (oMode === "個人速記" || oJson === "{}" || oJson === ""));
+          officialByName[oName] = { rowNum: oi + 2, isLegacyZero: isZeroLegacy };
+        }
+      }
+
+      // 依 (班級, 姓名) 去重，保留進度最高且較新的暫存列
+      var pcDraftRows = pcDraftSheet.getRange(2, 1, pcDraftSheet.getLastRow() - 1, 7).getValues();
+      var candidates = {};
+      for (var ci = 0; ci < pcDraftRows.length; ci++) {
+        var cr = pcDraftRows[ci];
+        if (String(cr[1] || "").trim() !== pcClass) continue;
+        var cProg = Number(cr[4] || 0);
+        if (cProg < minSteps) continue;
+        var cName = String(cr[3] || "").trim();
+        if (!cName) continue;
+        var cTime = (cr[0] instanceof Date) ? cr[0].getTime() : (Date.parse(String(cr[0]).replace("上午", "AM ").replace("下午", "PM ")) || ci);
+        var prevCand = candidates[cName];
+        if (!prevCand || cProg > prevCand.progressCount || (cProg === prevCand.progressCount && cTime >= prevCand.timeMs)) {
+          candidates[cName] = {
+            row: cr,
+            progressCount: cProg,
+            timeMs: cTime
+          };
+        }
+      }
+
+      var promotedNames = [];
+      var skippedCount = 0;
+      var newRowsToAppend = [];
+
+      Object.keys(candidates).forEach(function(cName) {
+        var existingOff = officialByName[cName];
+        if (existingOff && !existingOff.isLegacyZero) {
+          skippedCount++;
+          return;
+        }
+        var dRow = candidates[cName].row;
+        var dTs = dRow[0] || new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' });
+        var dSeatRaw = parseInt(String(dRow[2] || "").replace(/^'/, ""), 10);
+        var dSeat = (!isNaN(dSeatRaw) && dSeatRaw > 0) ? String(dSeatRaw).padStart(2, '0') : String(dRow[2] || "").replace(/^'/, "").trim();
+        var dProg = Number(dRow[4] || 0);
+        var dScore = Number(dRow[5] || 0);
+        var dAnsObj = {};
+        try {
+          dAnsObj = typeof dRow[6] === "string" ? (JSON.parse(dRow[6]) || {}) : (dRow[6] || {});
+        } catch (e) {
+          dAnsObj = {};
+        }
+        var dTsStr = (dTs instanceof Date)
+          ? Utilities.formatDate(dTs, "Asia/Taipei", "yyyy/MM/dd HH:mm:ss")
+          : String(dTs);
+        dAnsObj._meta = {
+          firstScore: dScore,
+          firstTimestamp: dTsStr,
+          latestScore: dScore,
+          latestTimestamp: dTsStr,
+          submitCount: 1,
+          history: [{ attempt: 1, score: dScore, time: dTsStr }]
+        };
+
+        var rowVals = [
+          dTs,
+          pcClass,
+          "'" + dSeat,
+          cName,
+          "individual",
+          dScore,
+          "【首交鎖定 " + dScore + "分｜第1次】 教師批次將滿關雲端暫存轉正式入帳（已完成 " + dProg + " 關）",
+          JSON.stringify(dAnsObj)
+        ];
+
+        if (existingOff && existingOff.isLegacyZero) {
+          clearSheetFilterSafely(pcOfficialSheet);
+          pcOfficialSheet.getRange(existingOff.rowNum, 1, 1, 8).setValues([rowVals]);
+        } else {
+          newRowsToAppend.push(rowVals);
+        }
+        promotedNames.push(dSeat + " " + cName + "(" + dScore + "分)");
+      });
+
+      if (newRowsToAppend.length > 0) {
+        safeAppendRows(pcOfficialSheet, newRowsToAppend);
+      }
+
+      if (promotedNames.length > 0) {
+        safeSortSheet(pcOfficialSheet, [
+          { column: 2, ascending: true },
+          { column: 3, ascending: true }
+        ]);
+        SpreadsheetApp.flush();
+      }
+
+      if (promotedNames.length > 0 && sheetId === "4-1") updateNervousSummary(ss);
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        promotedCount: promotedNames.length,
+        promotedNames: promotedNames,
+        skippedCount: skippedCount,
+        message: promotedNames.length > 0
+          ? ("✅ 已成功將 " + pcClass + " 班 " + promotedNames.length + " 位滿關暫存轉為正式成績！" + (skippedCount > 0 ? "（另有 " + skippedCount + " 位已有正式成績已略過）" : ""))
+          : ("ℹ️ " + pcClass + " 班目前沒有待轉正的滿關暫存（門檻：" + minSteps + " 關）。")
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -1022,22 +1229,20 @@ function doPost(e) {
 
     if (existingRowIndex > 0) {
       // 原地覆蓋更新同一位同學的作答紀錄（雙軌模式下 F 欄永遠保持首次鎖定分數）
+      clearSheetFilterSafely(sheet);
       sheet.getRange(existingRowIndex, 1, 1, 8).setValues([rowValues]);
+      SpreadsheetApp.flush();
     } else {
-      // 全新提交或不同姓名防覆蓋安全追加
-      sheet.appendRow(rowValues);
+      // 全新提交或不同姓名防覆蓋安全追加（先清除 basicFilter 避免靜默漏寫）
+      safeAppendRow(sheet, rowValues);
     }
 
     // 自然排序（依班級、座號升冪排序）
-    var lastRow = sheet.getLastRow();
-    if (lastRow > 2) {
-      try {
-        sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).sort([
-          { column: 2, ascending: true },
-          { column: 3, ascending: true }
-        ]);
-      } catch (e) {}
-    }
+    safeSortSheet(sheet, [
+      { column: 2, ascending: true },
+      { column: 3, ascending: true }
+    ]);
+    SpreadsheetApp.flush();
 
     if (sheetId === "4-1") updateNervousSummary(ss);
     var resMsg = responseExtra.isRevision
@@ -1766,16 +1971,18 @@ function submitEndocrineGroup(ss, data) {
   const values = [nowTs, cls, "'" + groupPadded, members.join("、"), "group",
     result.score, missingSummaryNote + result.breakdown.join("； "), JSON.stringify(mergedDetail)];
 
-  if (oldRow) sheet.getRange(index + 2, 1, 1, 8).setValues([values]);
-  else sheet.appendRow(values);
-
-  if (sheet.getLastRow() > 2) {
-    try {
-      sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).sort([
-        { column: 2, ascending: true }, { column: 3, ascending: true }
-      ]);
-    } catch (e) {}
+  if (oldRow) {
+    clearSheetFilterSafely(sheet);
+    sheet.getRange(index + 2, 1, 1, 8).setValues([values]);
+    SpreadsheetApp.flush();
+  } else {
+    safeAppendRow(sheet, values);
   }
+
+  safeSortSheet(sheet, [
+    { column: 2, ascending: true }, { column: 3, ascending: true }
+  ]);
+  SpreadsheetApp.flush();
 
   return nervousResult({
     status: "success",
@@ -1929,11 +2136,17 @@ function submitNervousGroup(ss, data) {
   // ✅ 先照實計分顯示目前得分（不再留白讓師生困惑），同時明確標記缺漏項目！
   const values = [new Date(), cls, "'" + nervousSeat(group), members.join(", "), group,
     result.score, missingSummaryNote + result.breakdown.join("； "), JSON.stringify(mergedDetail)];
-  if (oldRow) sheet.getRange(index + 2, 1, 1, 8).setValues([values]);
-  else sheet.appendRow(values);
-  if (sheet.getLastRow() > 2) sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).sort([
+  if (oldRow) {
+    clearSheetFilterSafely(sheet);
+    sheet.getRange(index + 2, 1, 1, 8).setValues([values]);
+    SpreadsheetApp.flush();
+  } else {
+    safeAppendRow(sheet, values);
+  }
+  safeSortSheet(sheet, [
     {column: 2, ascending: true}, {column: 3, ascending: true}
   ]);
+  SpreadsheetApp.flush();
   updateNervousSummary(ss);
   return nervousResult({
     status: "success",
@@ -2223,4 +2436,180 @@ function scoreNervousGroup(detail) {
   score = Math.min(100, score);
 
   return { score: score, breakdown: breakdownList };
+}
+
+// ==================== 跨節課雲端暫存：非破壞欄位合併與即時重算引擎 ====================
+var DEFAULT_RULER_VALUES_4_1 = ["0.32", "0.27", "0.23", "0.20", "0.18"];
+
+function isDraftFieldNonEmpty(val, key) {
+  if (Array.isArray(val)) {
+    if (key === "rulerValues") {
+      if (val.length !== 5) return false;
+      return JSON.stringify(val.map(function(v) { return String(v).trim(); })) !== JSON.stringify(DEFAULT_RULER_VALUES_4_1);
+    }
+    return val.length > 0;
+  }
+  return val !== null && val !== undefined && String(val).trim() !== "";
+}
+
+function mergeIndividualDraftDataWithStats(existingObj, incomingObj) {
+  var merged = {};
+  var preservedCount = 0;
+  var base = (existingObj && typeof existingObj === "object") ? existingObj : {};
+  var next = (incomingObj && typeof incomingObj === "object") ? incomingObj : {};
+
+  Object.keys(base).forEach(function(k) {
+    merged[k] = Array.isArray(base[k]) ? base[k].slice() : base[k];
+  });
+
+  Object.keys(next).forEach(function(k) {
+    if (k === "class" || k === "seat" || k === "name") {
+      if (String(next[k] || "").trim() !== "") {
+        merged[k] = next[k];
+      }
+      return;
+    }
+    if (k === "rulerValues") {
+      if (Array.isArray(next[k]) && next[k].length > 0) {
+        var existingCustom = isDraftFieldNonEmpty(merged[k], k);
+        var incomingCustom = isDraftFieldNonEmpty(next[k], k);
+        if (incomingCustom || !existingCustom) {
+          merged[k] = next[k].slice();
+        } else {
+          preservedCount++;
+        }
+      }
+      return;
+    }
+    var incomingFilled = isDraftFieldNonEmpty(next[k], k);
+    var existingFilled = isDraftFieldNonEmpty(merged[k], k);
+    if (incomingFilled) {
+      merged[k] = Array.isArray(next[k]) ? next[k].slice() : next[k];
+    } else if (existingFilled) {
+      preservedCount++;
+    } else if (!(k in merged)) {
+      merged[k] = next[k];
+    }
+  });
+
+  return { merged: merged, preservedCount: preservedCount };
+}
+
+function mergeIndividualDraftData(existingObj, incomingObj) {
+  return mergeIndividualDraftDataWithStats(existingObj, incomingObj).merged;
+}
+
+function computeEndocrineIndividualDraftStats(d) {
+  d = (d && typeof d === "object") ? d : {};
+  var q2Arr = Array.isArray(d.q2_symptoms) ? d.q2_symptoms : [];
+  var q3Arr = Array.isArray(d.q3_symptoms) ? d.q3_symptoms : [];
+  var q5Arr = Array.isArray(d.q5_functions) ? d.q5_functions : [];
+  var q6Arr = Array.isArray(d.q6_cares) ? d.q6_cares : [];
+  var essayText = String(d.q7_literacy_essay || "").trim();
+
+  var progressCount = 0;
+  if (d.q1_height && d.q1_hormone && d.q1_gland) progressCount++;
+  if (q2Arr.length > 0) progressCount++;
+  if (d.q3_age && d.q3_hormone && q3Arr.length > 0) progressCount++;
+  if (d.q4_location && d.q4_function) progressCount++;
+  if (d.q5_hormone && d.q5_location && q5Arr.length > 0) progressCount++;
+  if (d.q6_abnormal_hormone && d.q6_lower_hormone && d.q6_lower_convert && d.q6_raise_hormone && d.q6_raise_convert && q6Arr.length > 0) progressCount++;
+  if (d.q7_hormone_change && essayText.length >= 5) progressCount++;
+
+  var score = 0;
+  var q1Height = parseInt(d.q1_height, 10);
+  if (q1Height >= 230 && q1Height <= 236) score += 5;
+  if (d.q1_hormone === "生長激素") score += 5;
+  if (d.q1_gland === "腦垂腺") score += 5;
+
+  var q2Traps = ["身材矮小智力受限", "血糖過高尿液排出", "血鈣過低抽搐"];
+  var q2HasTraps = q2Arr.some(function(item) { return q2Traps.indexOf(item) !== -1; });
+  var q2CorrectCount = q2Arr.filter(function(item) { return q2Traps.indexOf(item) === -1; }).length;
+  if (!q2HasTraps && q2CorrectCount >= 6) score += 15;
+  else if (!q2HasTraps && q2CorrectCount >= 4) score += 10;
+  else if (!q2HasTraps && q2CorrectCount >= 2) score += 6;
+  else if (q2HasTraps) score += Math.max(3, q2CorrectCount * 2 - 4);
+
+  var q3Age = parseInt(d.q3_age, 10);
+  if (q3Age === 30) score += 5;
+  else if (q3Age >= 28 && q3Age <= 32) score += 3;
+  if (d.q3_hormone === "甲狀腺素") score += 5;
+  var q3HasTraps = q3Arr.indexOf("骨質疏鬆") !== -1 || q3Arr.indexOf("血糖過高") !== -1;
+  var q3CorrectCount = q3Arr.filter(function(item) {
+    return ["影響生長發育", "智力發展受限", "心智年齡與行為能力受限"].indexOf(item) !== -1;
+  }).length;
+  if (!q3HasTraps && q3CorrectCount >= 2) score += 5;
+
+  if (d.q4_location === "包埋於甲狀腺背側") score += 7;
+  if (d.q4_function === "調節血鈣與磷的濃度") score += 8;
+
+  if (d.q5_hormone === "腎上腺素") score += 4;
+  if (d.q5_location === "腎臟上方") score += 3;
+  var q5HasTrap = q5Arr.indexOf("腸胃消化吸收加速") !== -1;
+  var q5CorrectList = ["心搏加快呼吸急促", "血壓上升", "腸胃蠕動減慢", "血糖升高", "提供更多氧氣與養分"];
+  var q5HitCount = q5Arr.filter(function(k) { return q5CorrectList.indexOf(k) !== -1; }).length;
+  if (!q5HasTrap && q5HitCount >= 4) score += 8;
+  else if (!q5HasTrap && q5HitCount >= 2) score += 5;
+
+  if (d.q6_abnormal_hormone === "胰島素") score += 3;
+  if (d.q6_lower_hormone === "胰島素" && d.q6_lower_convert === "血糖→肝糖") score += 4;
+  if (d.q6_raise_hormone === "升糖素" && d.q6_raise_convert === "肝糖→血糖") score += 4;
+  if (q6Arr.indexOf("定時服藥/注射") !== -1 && q6Arr.indexOf("控制飲食") !== -1 && q6Arr.indexOf("規律運動") !== -1 && q6Arr.indexOf("多吃高糖食物") === -1) score += 4;
+
+  if (d.q7_hormone_change === "雄性激素減少、雌性激素增加") score += 5;
+  var empathyKeywords = ["尊重", "包容", "友善", "平常心", "同理", "支持", "傾聽", "陪伴", "正常", "平等"];
+  var hasEmpathy = empathyKeywords.some(function(kw) { return essayText.indexOf(kw) !== -1; });
+  if (essayText.length >= 10 && hasEmpathy) score += 5;
+  else if (essayText.length >= 5) score += 3;
+
+  return { progressCount: progressCount, previewScore: Math.min(100, score) };
+}
+
+function computeNervousIndividualDraftStats(d) {
+  d = (d && typeof d === "object") ? d : {};
+  var q2Neu = Array.isArray(d.q2_neu) ? d.q2_neu : [];
+  var q4Rs = Array.isArray(d.q4_rs) ? d.q4_rs : [];
+  var essayText = String(d.q5_pedestrian_essay || "").trim();
+
+  var progressCount = 0;
+  if (d.q1_receptor && d.q1_center && d.q1_effector) progressCount++;
+  if (d.q2_brain_class && d.q2_brain_func && d.q2_nerve_class && d.q2_nerve_func && q2Neu.length > 0) progressCount++;
+  if (d.p_receptor && d.p_sensory && d.p_brain && d.p_spine && d.p_motor && d.q3_not_answer) progressCount++;
+  if (d.q4_reaction_def && d.q4_diff_variation && d.q4_time_compare && q4Rs.length > 0) progressCount++;
+  if (d.q5_bio_factor && d.q5_phy_factor && d.q5_distracted_result && essayText.length >= 5) progressCount++;
+
+  return { progressCount: progressCount };
+}
+
+// ==================== 試算表安全寫入與排序（防 basicFilter 導致 appendRow 靜默漏寫） ====================
+function clearSheetFilterSafely(sheet) {
+  if (!sheet) return;
+  try {
+    var f = sheet.getFilter();
+    if (f) f.remove();
+  } catch (e) {}
+}
+
+function safeAppendRows(sheet, rowsArray) {
+  if (!sheet || !Array.isArray(rowsArray) || rowsArray.length === 0) return;
+  clearSheetFilterSafely(sheet);
+  var nextRow = Math.max(1, sheet.getLastRow() + 1);
+  var neededLastRow = nextRow + rowsArray.length - 1;
+  if (neededLastRow > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), neededLastRow - sheet.getMaxRows());
+  }
+  sheet.getRange(nextRow, 1, rowsArray.length, rowsArray[0].length).setValues(rowsArray);
+  SpreadsheetApp.flush();
+}
+
+function safeAppendRow(sheet, rowValues) {
+  safeAppendRows(sheet, [rowValues]);
+}
+
+function safeSortSheet(sheet, sortSpec) {
+  if (!sheet || sheet.getLastRow() <= 2) return;
+  clearSheetFilterSafely(sheet);
+  try {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).sort(sortSpec);
+  } catch (e) {}
 }

@@ -943,6 +943,9 @@
         </div>
 
         <div class="tool-btn-group">
+          <button type="button" id="btnBatchPromoteDrafts" class="btn-action-teal" style="display:none; background: linear-gradient(135deg, #059669, #10b981);" onclick="batchPromoteCompletedDrafts(this)">
+            ✅ 滿關暫存一鍵轉正式 (<span id="batchPromoteCount">0</span>人)
+          </button>
           <button type="button" class="btn-action-primary" onclick="syncAttendanceToGoogleSheet()">
             💾 儲存出缺席至試算表
           </button>
@@ -1580,8 +1583,41 @@
       }
 
       renderGroupProgressPanel();
+      updateBatchPromoteButton();
       updateDashboardStats();
       renderLeaderboard();
+    }
+
+    // 9.4 ✅ 統計本班「已滿關但尚未正式交卷」的黃卡暫存人數並顯示一鍵批次轉正鈕
+    function updateBatchPromoteButton() {
+      const btn = document.getElementById('btnBatchPromoteDrafts');
+      const countEl = document.getElementById('batchPromoteCount');
+      if (!btn || !countEl) return;
+      const curUnit = document.getElementById('selectUnit')?.value || '';
+      if (curUnit !== '4-1' && curUnit !== '4-2') {
+        btn.style.display = 'none';
+        return;
+      }
+      const totalSteps = curUnit === '4-1' ? 5 : 7;
+      let readyCount = 0;
+      const seenNames = new Set();
+      currentDraftMap.forEach((draft, seatStr) => {
+        if (absentSeatsSet.has(seatStr)) return;
+        const group = currentSeatDataMap.get(seatStr);
+        if (group && group.activeRecords && group.activeRecords.length > 0) return;
+        const dName = String(draft.studentName || '').trim();
+        if (dName && seenNames.has(dName)) return;
+        if (Number(draft.progressCount || 0) >= totalSteps) {
+          readyCount++;
+          if (dName) seenNames.add(dName);
+        }
+      });
+      if (readyCount > 0) {
+        countEl.textContent = String(readyCount);
+        btn.style.display = 'inline-flex';
+      } else {
+        btn.style.display = 'none';
+      }
     }
 
     // 9.5 🧩 繪製小組即時進度與缺漏雷達（第 1~8 組卡片）
@@ -1878,6 +1914,42 @@
       }
     }
 
+    // 17.7 ✅ 教師一鍵將本班所有「已滿關」黃卡暫存批次轉為正式成績
+    async function batchPromoteCompletedDrafts(btnEl) {
+      const classVal = document.getElementById('selectClass').value;
+      const unitVal = document.getElementById('selectUnit').value;
+      const totalSteps = unitVal === '4-1' ? 5 : 7;
+      const countText = document.getElementById('batchPromoteCount')?.textContent || '0';
+      if (!confirm(`確定要將【${classVal} 班】單元 ${unitVal} 中所有已完成 ${totalSteps}/${totalSteps} 關的黃卡暫存（約 ${countText} 人）批次轉為正式個人成績嗎？\n\n（未寫滿 ${totalSteps} 關的同學會維持黃卡暫存，不會提早鎖分！）`)) {
+        return;
+      }
+      const origHtml = btnEl.innerHTML;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '⏳ 批次轉正中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'promoteClassDrafts',
+            sheetId: unitVal,
+            studentClass: classVal,
+            minSteps: totalSteps
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '批次轉換完成！');
+        if (data.status === 'success') {
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 批次轉換失敗，請確認網路連線或是否已部署新版 Code.gs。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
+      }
+    }
+
     // 9.6C 🗑️ 教師一鍵刪除誤交小組紀錄（立即釋放被佔組別名額）
     async function deleteGroupFromDashboard(classVal, unitVal, groupNum, btnEl) {
       if (!confirm(`⚠️ 確定要永久刪除【${classVal} 班 第 ${groupNum} 組】這筆小組作答紀錄嗎？\n\n（刪除後第 ${groupNum} 組名額會立刻釋放，並自動重算教師總表）`)) return;
@@ -1907,6 +1979,42 @@
       } finally {
         btnEl.disabled = false;
         btnEl.textContent = origText;
+      }
+    }
+
+    // 17.7 ✅ 教師一鍵將本班所有「已滿關」黃卡暫存批次轉為正式成績
+    async function batchPromoteCompletedDrafts(btnEl) {
+      const classVal = document.getElementById('selectClass').value;
+      const unitVal = document.getElementById('selectUnit').value;
+      const totalSteps = unitVal === '4-1' ? 5 : 7;
+      const countText = document.getElementById('batchPromoteCount')?.textContent || '0';
+      if (!confirm(`確定要將【${classVal} 班】單元 ${unitVal} 中所有已完成 ${totalSteps}/${totalSteps} 關的黃卡暫存（約 ${countText} 人）批次轉為正式個人成績嗎？\n\n（未寫滿 ${totalSteps} 關的同學會維持黃卡暫存，不會提早鎖分！）`)) {
+        return;
+      }
+      const origHtml = btnEl.innerHTML;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '⏳ 批次轉正中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'promoteClassDrafts',
+            sheetId: unitVal,
+            studentClass: classVal,
+            minSteps: totalSteps
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '批次轉換完成！');
+        if (data.status === 'success') {
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 批次轉換失敗，請確認網路連線或是否已部署新版 Code.gs。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
       }
     }
 
@@ -2308,6 +2416,42 @@
       } finally {
         btnEl.disabled = false;
         btnEl.textContent = origText;
+      }
+    }
+
+    // 17.7 ✅ 教師一鍵將本班所有「已滿關」黃卡暫存批次轉為正式成績
+    async function batchPromoteCompletedDrafts(btnEl) {
+      const classVal = document.getElementById('selectClass').value;
+      const unitVal = document.getElementById('selectUnit').value;
+      const totalSteps = unitVal === '4-1' ? 5 : 7;
+      const countText = document.getElementById('batchPromoteCount')?.textContent || '0';
+      if (!confirm(`確定要將【${classVal} 班】單元 ${unitVal} 中所有已完成 ${totalSteps}/${totalSteps} 關的黃卡暫存（約 ${countText} 人）批次轉為正式個人成績嗎？\n\n（未寫滿 ${totalSteps} 關的同學會維持黃卡暫存，不會提早鎖分！）`)) {
+        return;
+      }
+      const origHtml = btnEl.innerHTML;
+      btnEl.disabled = true;
+      btnEl.innerHTML = '⏳ 批次轉正中...';
+      try {
+        const res = await fetch(COURSE_CONFIG.gasEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'promoteClassDrafts',
+            sheetId: unitVal,
+            studentClass: classVal,
+            minSteps: totalSteps
+          })
+        });
+        const data = await res.json();
+        alert(data.message || '批次轉換完成！');
+        if (data.status === 'success') {
+          fetchLiveDataFromGAS(false);
+        }
+      } catch (e) {
+        alert('⚠️ 批次轉換失敗，請確認網路連線或是否已部署新版 Code.gs。');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
       }
     }
 
