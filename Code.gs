@@ -490,8 +490,8 @@ function doPost(e) {
         finalScore = stats42.previewScore;
       } else if (sheetId === "4-1") {
         var stats41 = computeNervousIndividualDraftStats(mergedObj);
-        finalProgress = Math.max(stats41.progressCount, existingMaxProgress, Number(data.progressCount || 0));
-        finalScore = preservedCount > 0 ? Math.max(existingMaxScore, Number(data.previewScore || 0)) : Number(data.previewScore || 0);
+        finalProgress = stats41.progressCount;
+        finalScore = stats41.previewScore;
       } else if (matchingDraftRows.length > 0) {
         finalProgress = Math.max(existingMaxProgress, Number(data.progressCount || 0));
         finalScore = preservedCount > 0 ? Math.max(existingMaxScore, Number(data.previewScore || 0)) : Number(data.previewScore || 0);
@@ -1144,6 +1144,54 @@ function doPost(e) {
     }
 
     var isDualTrack = Boolean(data.dualTrack) && !isManualGrade && (data.mode !== "group");
+    var mergedFromCloud = false;
+    var mergedPreservedCount = 0;
+    var cleanMergedAnswers = null;
+
+    // 🛡️ 正式交卷 / 訂正重交同步啟用「空白不覆蓋」非破壞合併（4-1 與 4-2 雙單元通用）
+    if (!isManualGrade && data.mode !== "group" && (sheetId === "4-1" || sheetId === "4-2")) {
+      var priorDraftObj = loadPriorCloudDraftForStudent(ss, sheetId, targetClass, targetName);
+      var priorOfficialObj = {};
+      if (existingRowIndex > 0) {
+        try {
+          var rawPrevOff = sheet.getRange(existingRowIndex, 8).getValue();
+          var parsedPrevOff = typeof rawPrevOff === "string" ? (JSON.parse(rawPrevOff) || {}) : (rawPrevOff || {});
+          if (parsedPrevOff && typeof parsedPrevOff === "object") {
+            priorOfficialObj = JSON.parse(JSON.stringify(parsedPrevOff));
+            delete priorOfficialObj._meta;
+          }
+        } catch (e) {
+          priorOfficialObj = {};
+        }
+      }
+      var priorCombined = mergeIndividualDraftData(priorDraftObj, priorOfficialObj);
+      var submitMergeRes = mergeIndividualDraftDataWithStats(priorCombined, ansObj);
+      mergedPreservedCount = submitMergeRes.preservedCount;
+      if (mergedPreservedCount > 0) {
+        ansObj = submitMergeRes.merged;
+        if (targetClass) ansObj.class = targetClass;
+        if (targetSeat) ansObj.seat = targetSeat;
+        if (targetName) ansObj.name = targetName;
+        mergedFromCloud = true;
+        cleanMergedAnswers = JSON.parse(JSON.stringify(ansObj));
+        delete cleanMergedAnswers._meta;
+
+        if (sheetId === "4-2") {
+          var s42Merged = computeEndocrineIndividualDraftStats(ansObj);
+          incomingScore = s42Merged.previewScore;
+          baseBreakdown = (s42Merged.breakdownList && s42Merged.breakdownList.length)
+            ? s42Merged.breakdownList.join("； ")
+            : baseBreakdown;
+        } else if (sheetId === "4-1") {
+          var s41Merged = computeNervousIndividualDraftStats(ansObj);
+          incomingScore = s41Merged.previewScore;
+          baseBreakdown = (s41Merged.breakdownList && s41Merged.breakdownList.length)
+            ? s41Merged.breakdownList.join("； ")
+            : baseBreakdown;
+        }
+      }
+    }
+
     var finalStoredScore = incomingScore;
     var finalBreakdown = baseBreakdown;
     var responseExtra = {
@@ -1248,6 +1296,9 @@ function doPost(e) {
     var resMsg = responseExtra.isRevision
       ? ("✅ 訂正已紀錄！系統已永久保留您的首次正式成績（" + responseExtra.firstScore + " 分），並同步紀錄本次訂正成績（" + responseExtra.latestScore + " 分，第 " + responseExtra.submitCount + " 次）。")
       : (existingRowIndex > 0 ? "已更新此同學之最新繳交紀錄！" : "🎉 首次正式交卷成功！成績（" + finalStoredScore + " 分）已登錄鎖定至試算表！");
+    if (mergedFromCloud) {
+      resMsg += "（☁️ 系統已自動合併您先前填寫的 " + mergedPreservedCount + " 個欄位並以完整作答計分！）";
+    }
 
     return ContentService.createTextOutput(JSON.stringify({
       status: "success",
@@ -1256,7 +1307,10 @@ function doPost(e) {
       isRevision: responseExtra.isRevision,
       firstScore: responseExtra.firstScore,
       latestScore: responseExtra.latestScore,
-      submitCount: responseExtra.submitCount
+      submitCount: responseExtra.submitCount,
+      mergedFromCloud: mergedFromCloud,
+      preservedCount: mergedPreservedCount,
+      mergedAnswers: cleanMergedAnswers
     })).setMimeType(ContentService.MimeType.JSON);
 
   } catch (error) {
@@ -2517,52 +2571,53 @@ function computeEndocrineIndividualDraftStats(d) {
   if (d.q7_hormone_change && essayText.length >= 5) progressCount++;
 
   var score = 0;
+  var breakdownList = [];
   var q1Height = parseInt(d.q1_height, 10);
-  if (q1Height >= 230 && q1Height <= 236) score += 5;
-  if (d.q1_hormone === "生長激素") score += 5;
-  if (d.q1_gland === "腦垂腺") score += 5;
+  if (q1Height >= 230 && q1Height <= 236) { score += 5; breakdownList.push("Q1巨人身高正確 (+5)"); }
+  if (d.q1_hormone === "生長激素") { score += 5; breakdownList.push("Q1生長激素正確 (+5)"); }
+  if (d.q1_gland === "腦垂腺") { score += 5; breakdownList.push("Q1腦垂腺正確 (+5)"); }
 
   var q2Traps = ["身材矮小智力受限", "血糖過高尿液排出", "血鈣過低抽搐"];
   var q2HasTraps = q2Arr.some(function(item) { return q2Traps.indexOf(item) !== -1; });
   var q2CorrectCount = q2Arr.filter(function(item) { return q2Traps.indexOf(item) === -1; }).length;
-  if (!q2HasTraps && q2CorrectCount >= 6) score += 15;
-  else if (!q2HasTraps && q2CorrectCount >= 4) score += 10;
-  else if (!q2HasTraps && q2CorrectCount >= 2) score += 6;
-  else if (q2HasTraps) score += Math.max(3, q2CorrectCount * 2 - 4);
+  if (!q2HasTraps && q2CorrectCount >= 6) { score += 15; breakdownList.push("Q2甲亢特徵精準全對 (+15)"); }
+  else if (!q2HasTraps && q2CorrectCount >= 4) { score += 10; breakdownList.push("Q2甲亢特徵辨識良好 (+10)"); }
+  else if (!q2HasTraps && q2CorrectCount >= 2) { score += 6; breakdownList.push("Q2甲亢特徵部分正確 (+6)"); }
+  else if (q2HasTraps) { score += Math.max(3, q2CorrectCount * 2 - 4); breakdownList.push("Q2勾選含誘答項，部分得分"); }
 
   var q3Age = parseInt(d.q3_age, 10);
-  if (q3Age === 30) score += 5;
-  else if (q3Age >= 28 && q3Age <= 32) score += 3;
-  if (d.q3_hormone === "甲狀腺素") score += 5;
+  if (q3Age === 30) { score += 5; breakdownList.push("Q3當時年齡30歲正確 (+5)"); }
+  else if (q3Age >= 28 && q3Age <= 32) { score += 3; breakdownList.push("Q3年齡相近採計 (+3)"); }
+  if (d.q3_hormone === "甲狀腺素") { score += 5; breakdownList.push("Q3缺乏甲狀腺素正確 (+5)"); }
   var q3HasTraps = q3Arr.indexOf("骨質疏鬆") !== -1 || q3Arr.indexOf("血糖過高") !== -1;
   var q3CorrectCount = q3Arr.filter(function(item) {
     return ["影響生長發育", "智力發展受限", "心智年齡與行為能力受限"].indexOf(item) !== -1;
   }).length;
-  if (!q3HasTraps && q3CorrectCount >= 2) score += 5;
+  if (!q3HasTraps && q3CorrectCount >= 2) { score += 5; breakdownList.push("Q3呆小症特徵精準 (+5)"); }
 
-  if (d.q4_location === "包埋於甲狀腺背側") score += 7;
-  if (d.q4_function === "調節血鈣與磷的濃度") score += 8;
+  if (d.q4_location === "包埋於甲狀腺背側") { score += 7; breakdownList.push("Q4副甲位置正確 (+7)"); }
+  if (d.q4_function === "調節血鈣與磷的濃度") { score += 8; breakdownList.push("Q4副甲功能正確 (+8)"); }
 
-  if (d.q5_hormone === "腎上腺素") score += 4;
-  if (d.q5_location === "腎臟上方") score += 3;
+  if (d.q5_hormone === "腎上腺素") { score += 4; breakdownList.push("Q5腎上腺素正確 (+4)"); }
+  if (d.q5_location === "腎臟上方") { score += 3; breakdownList.push("Q5腎臟上方位置正確 (+3)"); }
   var q5HasTrap = q5Arr.indexOf("腸胃消化吸收加速") !== -1;
   var q5CorrectList = ["心搏加快呼吸急促", "血壓上升", "腸胃蠕動減慢", "血糖升高", "提供更多氧氣與養分"];
   var q5HitCount = q5Arr.filter(function(k) { return q5CorrectList.indexOf(k) !== -1; }).length;
-  if (!q5HasTrap && q5HitCount >= 4) score += 8;
-  else if (!q5HasTrap && q5HitCount >= 2) score += 5;
+  if (!q5HasTrap && q5HitCount >= 4) { score += 8; breakdownList.push("Q5雙重應急機制精準全對 (+8)"); }
+  else if (!q5HasTrap && q5HitCount >= 2) { score += 5; breakdownList.push("Q5應急機制部分正確 (+5)"); }
 
   if (d.q6_abnormal_hormone === "胰島素") score += 3;
-  if (d.q6_lower_hormone === "胰島素" && d.q6_lower_convert === "血糖→肝糖") score += 4;
-  if (d.q6_raise_hormone === "升糖素" && d.q6_raise_convert === "肝糖→血糖") score += 4;
-  if (q6Arr.indexOf("定時服藥/注射") !== -1 && q6Arr.indexOf("控制飲食") !== -1 && q6Arr.indexOf("規律運動") !== -1 && q6Arr.indexOf("多吃高糖食物") === -1) score += 4;
+  if (d.q6_lower_hormone === "胰島素" && d.q6_lower_convert === "血糖→肝糖") { score += 4; breakdownList.push("Q6降血糖機制正確 (+4)"); }
+  if (d.q6_raise_hormone === "升糖素" && d.q6_raise_convert === "肝糖→血糖") { score += 4; breakdownList.push("Q6升血糖機制正確 (+4)"); }
+  if (q6Arr.indexOf("定時服藥/注射") !== -1 && q6Arr.indexOf("控制飲食") !== -1 && q6Arr.indexOf("規律運動") !== -1 && q6Arr.indexOf("多吃高糖食物") === -1) { score += 4; breakdownList.push("Q6照護原則全對 (+4)"); }
 
-  if (d.q7_hormone_change === "雄性激素減少、雌性激素增加") score += 5;
+  if (d.q7_hormone_change === "雄性激素減少、雌性激素增加") { score += 5; breakdownList.push("Q7性激素消長正確 (+5)"); }
   var empathyKeywords = ["尊重", "包容", "友善", "平常心", "同理", "支持", "傾聽", "陪伴", "正常", "平等"];
   var hasEmpathy = empathyKeywords.some(function(kw) { return essayText.indexOf(kw) !== -1; });
-  if (essayText.length >= 10 && hasEmpathy) score += 5;
-  else if (essayText.length >= 5) score += 3;
+  if (essayText.length >= 10 && hasEmpathy) { score += 5; breakdownList.push("Q7情意素養充分展現 (+5)"); }
+  else if (essayText.length >= 5) { score += 3; breakdownList.push("Q7素養簡答基本填寫 (+3)"); }
 
-  return { progressCount: progressCount, previewScore: Math.min(100, score) };
+  return { progressCount: progressCount, previewScore: Math.min(100, score), breakdownList: breakdownList };
 }
 
 function computeNervousIndividualDraftStats(d) {
@@ -2578,7 +2633,100 @@ function computeNervousIndividualDraftStats(d) {
   if (d.q4_reaction_def && d.q4_diff_variation && d.q4_time_compare && q4Rs.length > 0) progressCount++;
   if (d.q5_bio_factor && d.q5_phy_factor && d.q5_distracted_result && essayText.length >= 5) progressCount++;
 
-  return { progressCount: progressCount };
+  var score = 0;
+  var breakdownList = [];
+
+  if (d.q1_receptor === "眼睛") { score += 6; breakdownList.push("Q1受器辨識正確 (+6)"); }
+  if (d.q1_center === "大腦") { score += 7; breakdownList.push("Q1大腦中樞判斷正確 (+7)"); }
+  if (d.q1_effector === "腳部肌肉") { score += 7; breakdownList.push("Q1動器踩煞車正確 (+7)"); }
+
+  if (d.q2_brain_class === "中樞神經系統" && d.q2_brain_func === "指揮中心整合發布命令") {
+    score += 6; breakdownList.push("Q2腦脊髓中樞正確 (+6)");
+  }
+  if (d.q2_nerve_class === "周圍神經系統" && d.q2_nerve_func === "傳遞訊息往返中樞與身體各部") {
+    score += 6; breakdownList.push("Q2腦脊神經周圍正確 (+6)");
+  }
+  var hasNeuTraps = q2Neu.indexOf("骨質晶體") !== -1 || q2Neu.indexOf("無核紅血球") !== -1;
+  if (q2Neu.indexOf("神經細胞") !== -1 && q2Neu.indexOf("細胞體與突起") !== -1 && q2Neu.indexOf("傳遞電訊號") !== -1 && !hasNeuTraps) {
+    score += 8; breakdownList.push("Q2神經元特徵全對 (+8)");
+  } else if (!hasNeuTraps && q2Neu.length >= 2) {
+    score += 4; breakdownList.push("Q2神經元部分正確 (+4)");
+  }
+
+  if (
+    d.p_receptor === "耳內聽覺受器" &&
+    d.p_sensory === "感覺神經元" &&
+    d.p_brain === "大腦" &&
+    d.p_spine === "脊髓" &&
+    d.p_motor === "運動神經元"
+  ) {
+    score += 12; breakdownList.push("Q3接電話完整路徑全對 (+12)");
+  } else {
+    var hit = 0;
+    if (d.p_receptor === "耳內聽覺受器") hit++;
+    if (d.p_sensory === "感覺神經元") hit++;
+    if (d.p_brain === "大腦") hit++;
+    if (d.p_spine === "脊髓") hit++;
+    if (d.p_motor === "運動神經元") hit++;
+    if (hit >= 3) { score += hit * 2; breakdownList.push("Q3接電話路徑部分正確 (+" + (hit * 2) + ")"); }
+  }
+  if (d.q3_not_answer === "訊號止於大腦無下傳手部與脊髓") {
+    score += 8; breakdownList.push("Q3不接電話路徑分析精準 (+8)");
+  }
+
+  if (d.q4_reaction_def === "刺激經神經傳遞至動器表現反應時間") {
+    score += 5; breakdownList.push("Q4反應時間定義正確 (+5)");
+  }
+  if (d.q4_diff_variation === "接尺反應" && d.q4_time_compare === "大於") {
+    score += 7; breakdownList.push("Q4接尺波動大且時間大於反射 (+7)");
+  }
+  var hasQ4Trap = q4Rs.indexOf("接尺神經傳導速度慢百倍") !== -1;
+  if (
+    q4Rs.indexOf("接尺屬意識大腦具學習經驗記憶") !== -1 &&
+    q4Rs.indexOf("瞳孔反射中樞為腦幹不具意志學習") !== -1 &&
+    q4Rs.indexOf("反射路徑極短穩定爭取生機") !== -1 &&
+    !hasQ4Trap
+  ) {
+    score += 8; breakdownList.push("Q4圖表學習推理全對 (+8)");
+  } else if (!hasQ4Trap && q4Rs.length >= 2) {
+    score += 4; breakdownList.push("Q4圖表推理部分正確 (+4)");
+  }
+
+  if (d.q5_bio_factor === "預留神經傳導與反應時間距離" && d.q5_phy_factor === "高速動能與煞車滑行距離") {
+    score += 8; breakdownList.push("Q5車距物理與生物雙因素全對 (+8)");
+  }
+  if (d.q5_distracted_result === "反應距離大幅拉長延誤煞車釀嚴重追撞") {
+    score += 6; breakdownList.push("Q5分心反應距離倍增判斷正確 (+6)");
+  }
+  var pedestrianKeywords = ["受器", "專注", "眼睛", "耳朵", "大腦", "判斷", "手機", "意識", "轉頭", "觀察", "安全", "反應時間"];
+  var hasPedKw = pedestrianKeywords.some(function(kw) { return essayText.indexOf(kw) !== -1; });
+  if (essayText.length >= 25 && hasPedKw) {
+    score += 6; breakdownList.push("Q5行人防禦神經機制簡答深刻 (+6)");
+  } else if (essayText.length >= 10) {
+    score += 4; breakdownList.push("Q5行人簡答基本填寫 (+4)");
+  }
+
+  return { progressCount: progressCount, previewScore: Math.min(100, score), breakdownList: breakdownList };
+}
+
+function loadPriorCloudDraftForStudent(ss, sheetId, targetClass, targetName) {
+  var merged = {};
+  if (!ss || !targetClass || !targetName) return merged;
+  var dSheet = ss.getSheetByName("單元" + sheetId + "暫存進度");
+  if (!dSheet || dSheet.getLastRow() <= 1) return merged;
+  var rows = dSheet.getRange(2, 2, dSheet.getLastRow() - 1, 6).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0] || "").trim() === targetClass && String(rows[i][2] || "").trim() === targetName) {
+      var parsed = {};
+      try {
+        parsed = typeof rows[i][5] === "string" ? (JSON.parse(rows[i][5]) || {}) : (rows[i][5] || {});
+      } catch (e) {
+        parsed = {};
+      }
+      merged = mergeIndividualDraftData(merged, parsed);
+    }
+  }
+  return merged;
 }
 
 // ==================== 試算表安全寫入與排序（防 basicFilter 導致 appendRow 靜默漏寫） ====================

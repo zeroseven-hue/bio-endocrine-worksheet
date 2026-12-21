@@ -956,6 +956,11 @@ async function handleSubmitIndividual() {
     return;
   }
 
+  // ☁️ 交卷前若尚未對齊本人的雲端進度，先靜默合併一次（空白不覆蓋先前已寫關卡）
+  if (autoLoadedIdentityKey !== `${cls}|${seat}|${name}`) {
+    await loadCloudDraft(true);
+  }
+
   // 未完成關卡防呆提醒（引導改按「💾 暫存進度到雲端」，避免提早鎖定首交分數）
   updateStepperCheckmarks();
   const uncompleted = [];
@@ -1469,9 +1474,27 @@ async function sendToGAS(payload, score, stepResults) {
     }
 
     const lockedFirst = typeof result.firstScore === "number" ? result.firstScore : (result.recordedScore ?? score);
+    const latestMergedScore = typeof result.latestScore === "number" ? result.latestScore : (result.recordedScore ?? score);
+    document.getElementById("scoreVal").textContent = latestMergedScore;
+    if (result.mergedFromCloud && result.mergedAnswers) {
+      try {
+        const curLocal = JSON.parse(localStorage.getItem(STORAGE_KEY_INDIV) || "{}");
+        const mergedRes = mergeIndividualDraftObjects(result.mergedAnswers, curLocal);
+        mergedRes.merged.class = payload.class;
+        mergedRes.merged.seat = payload.seatOrGroup;
+        mergedRes.merged.name = payload.nameOrMembers;
+        localStorage.setItem(STORAGE_KEY_INDIV, JSON.stringify(mergedRes.merged));
+        loadSavedData();
+        applyLockedClassFromUrl();
+        updateStepperCheckmarks();
+      } catch (e) {}
+    }
+    const mergeBadgeHtml = result.mergedFromCloud
+      ? `<div style="margin-bottom:6px; padding:7px 10px; background:#ecfdf5; border:1px solid #6ee7b7; border-radius:8px; color:#065f46; font-weight:700; font-size:0.86rem;">☁️ 系統已自動合併您先前寫過的關卡（補回 ${result.preservedCount || 0} 個欄位），已依完整作答重新計分！</div>`
+      : "";
     localStorage.setItem(STORAGE_KEY_SUBMIT_INDIV, JSON.stringify({
       timestamp: payload.timestamp,
-      score: score,
+      score: latestMergedScore,
       firstScore: lockedFirst,
       submitCount: result.submitCount || 1,
       target: `${payload.class}班 ${payload.seatOrGroup}`
@@ -1481,7 +1504,7 @@ async function sendToGAS(payload, score, stepResults) {
     if (result.isRevision) {
       status.textContent = `📝 訂正已登錄！（首次成績鎖定 ${result.firstScore} 分）`;
       if (line) {
-        line.innerHTML = `
+        line.innerHTML = `${mergeBadgeHtml}
           <div style="padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-weight:700; line-height:1.5;">
             🔒 <strong>首次正式成績（已鎖定不覆蓋）：</strong>${result.firstScore} 分<br>
             ✏️ <strong>本次訂正成績（第 ${result.submitCount} 次）：</strong>${result.latestScore} 分（已同步給老師檢視）
@@ -1491,7 +1514,7 @@ async function sendToGAS(payload, score, stepResults) {
     } else {
       status.textContent = `🎉 首次正式交卷成功！成績（${lockedFirst} 分）已登錄鎖定`;
       if (line) {
-        line.innerHTML = `<div style="color:#059669; font-weight:700;"><strong>雲端回執：</strong>${result.message || "成績上傳成功"} (${new Date().toLocaleTimeString()})</div>`;
+        line.innerHTML = `${mergeBadgeHtml}<div style="color:#059669; font-weight:700;"><strong>雲端回執：</strong>${result.message || "成績上傳成功"} (${new Date().toLocaleTimeString()})</div>`;
       }
     }
   } catch {
